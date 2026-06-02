@@ -1,0 +1,32 @@
+{
+  "name": "home-matthijsbos-nl",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "runArgs": [
+    "--network=host"
+  ],
+  "postCreateCommand": "if [ -f requirements.yml ]; then ansible-galaxy collection install -r requirements.yml; fi",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "redhat.ansible",
+        "ms-azuretools.vscode-docker",
+        "tamasfe.even-better-toml",
+        "ms-python.python"
+      ],
+      "settings": {
+        "ansible.ansible.path": "ansible",
+        "ansible.lint.enabled": true,
+        "ansible.lint.path": "ansible-lint",
+        "python.analysis.extraPaths": [
+          "/usr/local/lib/python3.11/site-packages"
+        ]
+      }
+    }
+  },
+  "mounts": [
+    "source=${localEnv:HOME}/.ssh,target=/home/vscode/.ssh,type=bind,consistency=cached"
+  ],
+  "remoteUser": "vscode"
+}

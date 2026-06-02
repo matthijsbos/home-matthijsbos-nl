@@ -1,0 +1,106 @@
+---
+- name: Provision and Deploy Sendspin BT Bridge on Raspberry Pi (Audio Fixed)
+  hosts: sendspin_bridges
+  become: true
+  gather_facts: true
+
+  vars:
+    docker_users:
+      - "{{ ansible_user }}"
+    docker_install_compose: false
+    docker_compose_package: docker-compose-plugin
+
+  # roles:
+  #   - role: geerlingguy.docker
+
+  tasks:
+    # 1. CORE SYSTEM AUDIO & BLUETOOTH DEPENDENCIES
+    - name: Ensure Pi system audio and bluetooth packages are present
+      ansible.builtin.package:
+        name:
+          - bluez
+          - pulseaudio
+          - pulseaudio-module-bluetooth
+          - usbutils              # Installs 'lsusb' to verify hardware presence
+        state: present
+
+    # --- NEW: HARDWARE KERNEL PROBING ---
+    - name: Explicitly force-load the Linux USB Bluetooth kernel module
+      community.general.modprobe:
+        name: btusb
+        state: present
+
+    - name: Check if the Pi's hardware bus sees the USB Dongle
+      ansible.builtin.command:
+        cmd: lsusb
+      register: lsusb_output
+      changed_when: false
+
+    - name: Display detected USB hardware devices
+      ansible.builtin.debug:
+        var: lsusb_output.stdout_lines
+
+    # 2. USER-SPACE HEADLESS AUDIO FIXES (Lingering + Native Sockets)
+    - name: Enable systemd user lingering for the user profile
+      ansible.builtin.command: "loginctl enable-linger {{ ansible_user }}"
+      changed_when: false
+
+    - name: Ensure PulseAudio is NOT forced into system-wide mode (Revert old mode)
+      ansible.builtin.lineinfile:
+        path: /etc/default/pulseaudio
+        regexp: '^PULSEAUDIO_SYSTEM_START='
+        line: 'PULSEAUDIO_SYSTEM_START=0'
+
+    - name: Stop and disable systemic pulseaudio service if it was running
+      ansible.builtin.systemd_service:
+        name: pulseaudio
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    # 3. CONTROLLER POWER RECOVERY LAYER (Isolate USB Dongle)
+    - name: Force unblock all radio hardware at the RF layer
+      ansible.builtin.command: rfkill unblock bluetooth
+      changed_when: false
+
+    - name: Force restart BlueZ system daemon to re-index adapters
+      ansible.builtin.systemd:
+        name: bluetooth
+        state: restarted
+        enabled: true
+
+    - name: Power on available Bluetooth controllers (Ignore faulty onboard chip)
+      ansible.builtin.shell: |
+        set -o pipefail
+        for dev in $(bluetoothctl list | awk '{print $2}'); do
+          bluetoothctl select $dev
+          bluetoothctl power on
+        done
+      args:
+        executable: /bin/bash
+      changed_when: false
+      failed_when: false
+
+    # 4. SPLIT-PRIVILEGE DOCKER COMPOSE APPLIANCE DEPLOYMENT
+    - name: Deploy Sendspin Bluetooth Bridge Stack
+      community.docker.docker_compose_v2:
+        project_name: sendspin-bridge
+        definition:
+          version: '3.8'
+          services:
+            sendspin-bridge:
+              image: ghcr.io/trudenboy/sendspin-bt-bridge:latest
+              container_name: sendspin-bt-bridge
+              restart: unless-stopped
+              network_mode: host
+              privileged: true
+              environment:
+                - TZ=Europe/Amsterdam
+                - AUDIO_UID=1000
+              volumes:
+                # Core Bluetooth communication
+                - /var/run/dbus:/var/run/dbus:ro
+                - /dev/bus/usb:/dev/bus/usb:ro
+                # Native mapping to user-space runtime pulse sockets
+                - /run/user/1000:/run/user/1000:ro
+                - /run/user/1000/pulse:/run/user/1000/pulse:ro

@@ -1,0 +1,201 @@
+---
+- name: Hardcore Optimization, Provisioning, and Klipper Stack Deployment (2026 Edition)
+  hosts: klipper
+  become: true
+  gather_facts: true
+
+  vars:
+    docker_users:
+      - "{{ ansible_user }}"
+    docker_install_compose: false
+    docker_compose_package: docker-compose-plugin
+
+  roles:
+    - role: geerlingguy.docker
+
+  tasks:
+    # 1. MODERN KERNEL MEMORY & EEVDF SCHEDULER TUNING (Latency Crusher)
+    - name: Apply real-time scheduling and memory sysctl parameters
+      ansible.posix.sysctl:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        state: present
+        reload: true
+        ignoreerrors: true # Prevents kernel variance or missing keys from halting execution
+      loop:
+        - { name: 'vm.swappiness', value: '0' }
+        - { name: 'fs.inotify.max_user_watches', value: '524288' }
+        - { name: 'net.core.rmem_max', value: '16777216' }
+        - { name: 'net.core.wmem_max', value: '16777216' }
+        # Modern EEVDF (Kernel 6.6+) latency tuning target
+        - { name: 'kernel.sched_base_slice_ns', value: '3000000' }
+
+    # 2. DISABLE BACKGROUND DAEMONS (Kill the CPU Spikers)
+    - name: Disable and mask aggressive background indexing and telemetry daemons
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+        masked: true
+      loop:
+        - updatedb.timer
+        - man-db.timer
+        - unattended-upgrades.service
+        - popularity-contest.service
+        - apport.service
+      failed_when: false
+
+    # 3. KERNEL BOOT PARAMETERS (Disables C-State Throttling & Blanks Screen)
+    - name: Inject real-time execution and display blanking parameters into GRUB
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        regexp: '^GRUB_CMDLINE_LINUX_DEFAULT='
+        line: 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash consoleblank=60 intel_idle.max_cstate=1 processor.max_cstate=1 mce=ignore_ce nouveau.modeset=0 raw_irq_balance_mask=1"'
+      notify: Update GRUB
+
+    # 4. BLACKLIST HARDWARE WATCHDOGS (Stop Kernel Interruption Windows)
+    - name: Blacklist hardware watchdog modules
+      ansible.builtin.blockinfile:
+        path: /etc/modprobe.d/blacklist-watchdog.conf
+        create: true
+        block: |
+          blacklist iTCO_wdt
+          blacklist iTCO_vendor_support
+          blacklist watchdog
+        mode: '0644'
+
+    # 5. HARD DRIVE POWER POLISHING (Stop Mechanical Head Parking Stutters)
+    - name: Install hdparm to manage storage drive power states
+      ansible.builtin.package:
+        name: hdparm
+        state: present
+
+    - name: Disable laptop aggressive mechanical head parking
+      ansible.builtin.copy:
+        dest: /etc/udev/rules.d/69-hdparm.rules
+        content: |
+          ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]|nvme[0-9]n[0-9]", ATTR{queue/rotational}=="1", RUN+="/sbin/hdparm -B 254 -S 0 /dev/%k"
+        mode: '0644'
+      notify: Reload udev
+
+    # 6. ENFORCE PERFORMANCE CPU GOVERNOR
+    - name: Ensure cpufrequtils is present
+      ansible.builtin.package:
+        name: cpufrequtils
+        state: present
+
+    - name: Force CPU scaling governor configuration
+      ansible.builtin.copy:
+        dest: /etc/default/cpufrequtils
+        content: |
+          GOVERNOR="performance"
+        mode: '0644'
+      notify: Restart cpufrequtils
+
+    # 7. REAL-TIME USER LIMIT SCHEDULING ALLOCATIONS
+    - name: Grant user real-time scheduling priority permissions (rtprio)
+      ansible.builtin.copy:
+        dest: /etc/security/limits.d/klipper.conf
+        content: |
+          @{{ ansible_user }}          soft    rtprio          99
+          @{{ ansible_user }}          hard    rtprio          99
+          @{{ ansible_user }}          soft    memlock         unlimited
+          @{{ ansible_user }}          hard    memlock         unlimited
+        mode: '0644'
+
+    # 8. LAPTOP LID INSULATION BARS
+    - name: Configure systemd-logind to completely ignore laptop lid states
+      ansible.builtin.blockinfile:
+        path: /etc/systemd/logind.conf
+        block: |
+          HandleLidSwitch=ignore
+          HandleLidSwitchExternalPower=ignore
+          HandleLidSwitchDocked=ignore
+          HandlePowerKey=ignore
+        marker: "# {mark} ANSIBLE MANAGED LAPTOP LID CONFIG"
+      notify: Restart systemd-logind
+
+    - name: Mask standard sleep and suspend targets permanently
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        masked: true
+      loop:
+        - sleep.target
+        - suspend.target
+        - hibernate.target
+        - hybrid-sleep.target
+
+    # 9. STABLE SYMLINK SETUP FOR USB SERIAL BUS
+    - name: Force active udev hardware alias target (/dev/printer_3d)
+      ansible.builtin.copy:
+        dest: /etc/udev/rules.d/99-3dprinter.rules
+        content: |
+          SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="printer_3d", MODE="0666", ENV{ID_MM_DEVICE_IGNORE}="1"
+        mode: '0644'
+      notify: Reload udev
+
+    # 10. CONTAINER WORKSPACE SCAFFOLDING
+    - name: Ensure Klipper configuration directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: '0755'
+      loop:
+        - /home/{{ ansible_user }}/klipper_config
+        - /home/{{ ansible_user }}/klipper_logs
+        - /home/{{ ansible_user }}/gcode_files
+
+    # 11. DEPLOY DOCKER COMPOSE APPLIANCE
+    - name: Deploy Klipper, Moonraker, and Mainsail Stack
+      community.docker.docker_compose_v2:
+        project_name: klipper-stack
+        definition:
+          version: '3.8'
+          services:
+            klipper:
+              image: mkuf/klipper:latest
+              container_name: klipper
+              privileged: true
+              volumes:
+                - /home/{{ ansible_user }}/klipper_config:/opt/klipper/config
+                - /home/{{ ansible_user }}/gcode_files:/opt/klipper/gcodes
+                - /dev:/dev
+              devices:
+                - "{{ printer_serial_port }}:{{ printer_serial_port }}"
+              restart: unless-stopped
+
+            moonraker:
+              image: mkuf/moonraker:latest
+              container_name: moonraker
+              volumes:
+                - /home/{{ ansible_user }}/klipper_config:/opt/printer_data/config
+                - /home/{{ ansible_user }}/klipper_logs:/opt/printer_data/logs
+                - /home/{{ ansible_user }}/gcode_files:/opt/printer_data/gcodes
+              ports:
+                - "7125:7125"
+              restart: unless-stopped
+
+            mainsail:
+              image: ghcr.io/mainsail-crew/mainsail:latest
+              container_name: mainsail
+              ports:
+                - "8080:80"
+              volumes:
+                - /home/{{ ansible_user }}/klipper_config:/usr/share/nginx/html/config
+              restart: unless-stopped
+
+  handlers:
+    - name: Update GRUB
+      ansible.builtin.command: update-grub
+    - name: Restart systemd-logind
+      ansible.builtin.systemd:
+        name: systemd-logind
+        state: restarted
+    - name: Restart cpufrequtils
+      ansible.builtin.systemd:
+        name: cpufrequtils
+        state: restarted
+    - name: Reload udev
+      ansible.builtin.shell: udevadm control --reload-rules && udevadm trigger

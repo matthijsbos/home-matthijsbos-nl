@@ -1,0 +1,16 @@
+---
+- name: Baseline Configuration and Docker Setup
+  hosts: klipper
+  become: true
+  gather_facts: true
+
+  vars:
+    # Ensure your specific user gets added to the docker daemon group
+    docker_users:
+      - "{{ ansible_user }}"
+    # Install the modern compose plugin instead of the legacy pip package
+    docker_install_compose: false
+    docker_compose_package: docker-compose-plugin
+
+  roles:
+    - role: geerlingguy.docker

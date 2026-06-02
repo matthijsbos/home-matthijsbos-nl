@@ -1,0 +1,64 @@
+---
+- name: Deploy Gamescope-Safe Dedicated AI Display Target
+  hosts: steam_deck
+  gather_facts: false
+  become: false  # Keep execution safely in rootless /home/deck space
+  
+  vars:
+    container_name: "openllama_inference"
+    image_target: "docker.io/ollama/ollama:latest"
+    app_dir: "/home/deck/apps/ai_mode"
+    model_dir: "/home/deck/apps/models"
+
+  tasks:
+    - name: Ensure application and model storage domains exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ app_dir }}"
+        - "{{ model_dir }}"
+
+    - name: Ensure user-space session lingering remains active
+      ansible.builtin.command:
+        cmd: "loginctl enable-linger deck"
+      become: true
+      changed_when: false
+
+    - name: Instantiate unconstrained persistent rootless Podman instance
+      ansible.builtin.command:
+        cmd: >
+          podman create
+          --replace
+          --name {{ container_name }}
+          -v {{ model_dir }}:/root/.ollama:Z
+          -p 11434:11434
+          {{ image_target }}
+      register: podman_create_result
+      changed_when: "podman_create_result.rc == 0"
+
+    - name: Generate Direct Minimalist Launcher Component
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/launch_ai_mode.sh"
+        mode: '0755'
+        content: |
+          #!/bin/bash
+
+          # Helper function to safely tear down the background engine container
+          cleanup() {
+              echo "Stopping AI Engine..."
+              podman stop -t 5 {{ container_name }}
+          }
+          trap cleanup EXIT
+
+          # 1. Fire up the backend engine container natively
+          podman start {{ container_name }}
+
+          # 2. Render a large static UI banner using standard safe info markups
+          # Utilizing --info ensures Pango formatting renders perfectly inside Gamescope
+          zenity --info \
+            --title="AI Engine Core" \
+            --text="<span font='Sans Bold 48' foreground='#3b82f6'>AI Mode</span>\n\n<span font='14' foreground='#9ca3af'>Local model engine is active and listening...\nPress OK to shutdown and exit.</span>" \
+            --ok-label="Exit AI Mode" \
+            --width=600 --height=350

@@ -1,0 +1,25 @@
+# Ansible
+*.retry
+.ansible/
+.vagrant/
+vault_password_file
+*.vault_pass.txt
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+env/
+venv/
+
+# Editor and OS files
+*~
+*.swp
+*.swo
+.DS_Store
+.idea/
+.vscode/

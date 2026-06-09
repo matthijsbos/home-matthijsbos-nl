@@ -1,0 +1,158 @@
+---
+- name: Deploy Dedicated AI Inference Server 
+  hosts: steam_deck_ubuntu
+  gather_facts: true
+  become: true 
+
+  vars:
+    # Container configuration
+    container_name: "openllama_inference"
+    image_target: "docker.io/ollama/ollama:latest"
+
+    # Dedicated User Configuration
+    app_user: "ai_runner"
+
+    # Storage paths
+    app_dir: "/home/{{ app_user }}/apps/ai_mode"
+    model_dir: "/home/{{ app_user }}/apps/models"
+
+    # Base models to pre-load (Exclusively the validated Qwen core)
+    ollama_models:
+      - "qwen2.5:3b"
+      - "qwen2.5-coder:3b"
+      - "qwen3.5:9b"
+
+    # Define custom mechatronics & coding optimized modelfiles
+    custom_models:
+      - name: "qwen3.5:9b-deck-optimized"
+        content: |
+          FROM qwen3.5:9b
+          # Stable daily driver 16k reasoning space to maximize token-evaluation loops
+          PARAMETER num_ctx 16384
+          PARAMETER num_gpu 99
+          PARAMETER temperature 0.7
+          PARAMETER top_p 0.90
+      - name: "qwen2.5:3b-deck-optimized"
+        content: |
+          FROM qwen2.5:3b
+          PARAMETER num_ctx 32768
+          PARAMETER num_gpu 99
+      - name: "qwen2.5-coder:3b-deck-optimized"
+        content: |
+          FROM qwen2.5-coder:3b
+          PARAMETER num_ctx 32768
+          PARAMETER num_gpu 99
+          PARAMETER temperature 0.2
+          PARAMETER top_p 0.95
+
+  tasks:
+    - name: Ensure dedicated AI service group exists
+      ansible.builtin.group:
+        name: "{{ app_user }}"
+        state: present
+
+    - name: Ensure dedicated AI service user exists
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        group: "{{ app_user }}"
+        groups: docker,video,render 
+        append: true
+        create_home: true
+        shell: /bin/bash
+        system: true
+        comment: "Dedicated user for AI Inference Services"
+      register: user_info
+
+    - name: Ensure application and model storage directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '0755'
+      loop:
+        - "{{ app_dir }}"
+        - "{{ model_dir }}"
+
+    - name: Install Python Docker SDK (Required for Ansible Docker modules)
+      ansible.builtin.apt:
+        name: python3-docker
+        state: present
+        update_cache: true
+
+    - name: Deploy secure Ollama container as non-root user
+      community.docker.docker_container:
+        name: "{{ container_name }}"
+        image: "{{ image_target }}"
+        state: started
+        restart_policy: always
+        user: "{{ user_info.uid }}:{{ user_info.group }}" # Forces container to run as ai_runner
+        groups:
+          - "44"   # Host GID for 'video'
+          - "991"  # Host GID for 'render'
+        devices:
+          - "/dev/kfd:/dev/kfd"
+          - "/dev/dri:/dev/dri"
+        env:
+          OLLAMA_MODELS: "/models" # Redirects internal storage away from /root
+          OLLAMA_VULKAN: "1" # Enable Vulkan support for APU acceleration
+          OLLAMA_HOST: "0.0.0.0" 
+          OLLAMA_IGPU_ENABLE: "1"
+          OLLAMA_FLASH_ATTENTION: "1"
+          OLLAMA_KV_CACHE_TYPE: "q8_0"
+          OLLAMA_KEEP_ALIVE: "24h"
+          OLLAMA_MAX_VRAM: "7500000000"
+          OLLAMA_NUM_PARALLEL: "1"
+          HOME: "/models"
+        volumes:
+          - "{{ model_dir }}:/models"
+        ports:
+          - "11434:11434"
+
+    - name: Wait dynamically for Ollama API to be ready
+      ansible.builtin.uri:
+        url: "http://localhost:11434/"
+        status_code: 200
+      register: api_check
+      until: api_check.status == 200
+      retries: 10
+      delay: 2
+
+    - name: Clear corrupted model downloads
+      community.docker.docker_container_exec:
+        container: "{{ container_name }}"
+        command: sh -c "rm -f /models/blobs/*-partial*" 
+      failed_when: false
+
+    - name: List installed models
+      community.docker.docker_container_exec:
+        container: "{{ container_name }}"
+        command: ollama list
+      register: ollama_list
+      changed_when: false
+
+    - name: Pre-load base models
+      community.docker.docker_container_exec:
+        container: "{{ container_name }}"
+        command: timeout 1800 ollama pull {{ item }}
+      async: 1800
+      poll: 10
+      loop: "{{ ollama_models }}"
+      register: ollama_pull_result
+      changed_when: true
+      when: item not in ollama_list.stdout
+
+    - name: Create custom Modelfile definitions on host
+      ansible.builtin.copy:
+        dest: "{{ model_dir }}/{{ item.name }}.Modelfile"
+        content: "{{ item.content | string }}"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: '775'
+      loop: "{{ custom_models }}"
+
+    - name: Register custom models in Ollama
+      community.docker.docker_container_exec:
+        container: "{{ container_name }}"
+        command: "ollama create {{ item.name }} -f /models/{{ item.name }}.Modelfile"
+      loop: "{{ custom_models }}"

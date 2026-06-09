@@ -1,0 +1,33 @@
+---
+- name: Baseline Configuration and Docker Setup
+  hosts: steam_deck_ubuntu
+  become: true
+  gather_facts: true
+
+  vars:
+    # Ensure your specific user gets added to the docker daemon group
+    docker_users:
+      - "{{ ansible_user }}"
+    # Install the modern compose plugin instead of the legacy pip package
+    docker_install_compose: false
+    docker_compose_package: docker-compose-plugin
+    # Immich machine-learning container settings
+    immich_version: "v2.7.5"
+    immich_model_cache_volume: "immich_model_cache"
+
+  roles:
+    - role: geerlingguy.docker
+
+  tasks:
+    - name: Install GPU/runtime packages for Steam Deck (Mesa/Vulkan/VA-API)
+      ansible.builtin.package:
+        name:
+          - mesa-vulkan-drivers
+          - vulkan-tools
+          - libva2
+          - vainfo
+          - libgl1-mesa-dri
+        state: present
+        update_cache: yes
+
+

@@ -4,3 +4,5 @@ roles:
     version: 7.4.3  # Lock down the version to ensure stability
 collections:
   - name: community.docker
+  - name: nils_ost.proxymanager
+  - name: sbarbett.pihole

@@ -1,0 +1,26 @@
+version: '3.8'
+name: openclaw
+services:
+  "{{ openclaw_gateway_hostname }}":
+    image: ghcr.io/phioranex/openclaw-docker:20260608 
+    container_name: "{{ openclaw_gateway_hostname }}"
+    restart: unless-stopped
+    command: 
+      - "gateway"
+      - "run"
+      - "--allow-unconfigured"
+    user: "{{ openclaw_uid }}:{{ openclaw_gid }}"
+    ports:
+      - "{{ openclaw_port }}:18789"
+    volumes:
+      - "{{ openclaw_gateway_dir }}/workspace:/.openclaw"
+    environment:
+      - TZ=Europe/Amsterdam
+      - OPENCLAW_GATEWAY_PASSWORD={{ openclaw_admin_password }}
+    networks:
+      - "{{ openclaw_network }}"
+
+networks:
+  "{{ openclaw_network }}":
+    name: "{{ openclaw_network }}"
+    driver: bridge

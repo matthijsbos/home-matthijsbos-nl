@@ -1,0 +1,108 @@
+---
+- name: Deploy OpenClaw on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure OpenClaw group exists
+      ansible.builtin.group:
+        name: "{{ openclaw_group }}"
+        state: present
+      register: group_output
+
+    - name: Ensure OpenClaw user exists
+      ansible.builtin.user:
+        name: "{{ openclaw_user }}"
+        group: "{{ openclaw_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+      register: user_output
+
+    - name: Extract UID and GID into custom facts
+      ansible.builtin.set_fact:
+        openclaw_uid: "{{ user_output.uid | int }}"
+        openclaw_gid: "{{ group_output.gid | int }}"
+
+    - name: Create OpenClaw deployment directory
+      ansible.builtin.file:
+        path: "{{ openclaw_gateway_dir }}"
+        state: directory
+        owner: "{{ openclaw_user }}"
+        group: "{{ openclaw_group }}"
+        mode: '0755'
+
+    - name: Create OpenClaw workspace directory (persistent data)
+      ansible.builtin.file:
+        path: "{{ openclaw_gateway_dir }}/workspace"
+        state: directory
+        owner: "{{ openclaw_user }}"
+        group: "{{ openclaw_group }}"
+        mode: '0755'
+
+    - name: Deploy OpenClaw container inline (no file on host)
+      community.docker.docker_compose_v2:
+        project_name: openclaw
+        state: present
+        pull: always
+        # Read the template locally, render variables, convert to YAML dict
+        definition: "{{ lookup('ansible.builtin.template', '../templates/openclaw_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ openclaw_domain }}"
+        target: srv-9698.home.matthijsbos.nl
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch NPM API token
+      nils_ost.proxymanager.token:
+        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
+        port: 81
+        protocol: "http"
+        user: "{{ npm_user }}"  # Update if you changed your NPM login
+        password: "{{ npm_password }}"           # Update to your actual NPM password
+      register: npm_auth
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch NPM API token
+      nils_ost.proxymanager.token:
+        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
+        port: 81
+        protocol: "http"
+        user: "{{ npm_user }}"  # Update if you changed your NPM login
+        password: "{{ npm_password }}"           # Update to your actual NPM password
+      register: npm_auth
+      delegate_to: localhost
+      become: false
+
+    # create a do.de certificate
+    - name: Create certificate
+      nils_ost.proxymanager.certificate:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ openclaw_certificate_domain }}"
+        provider: 'other'
+        state: present
+      delegate_to: localhost
+      become: false
+      register: certificate
+
+    - name: Configure OpenClaw Proxy Host in Existing NPM
+      nils_ost.proxymanager.proxy:
+        url: "http://srv-9698.local:81/"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ openclaw_domain }}"
+        forward_scheme: "http"
+        forward_host: "{{ openclaw_gateway_hostname }}"   # Routes back to the host, targeting OpenClaw
+        forward_port: 18789
+        allow_websockets: true          # Vital for OpenClaw streaming stability
+        block_exploits: true
+        certificate_id: "{{ certificate.item.id }}"
+        state: present
+      delegate_to: localhost
+      become: false

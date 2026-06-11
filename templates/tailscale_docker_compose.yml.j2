@@ -1,0 +1,54 @@
+version: "3.8"
+name: tailscale
+
+services:
+  tailscale-connector:
+    image: tailscale/tailscale:latest
+    container_name: tailscale-connector
+    restart: unless-stopped
+    environment:
+      - TS_AUTHKEY={{ tailscale_auth_key }}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_ACCEPT_DNS=false
+      - TS_USERSPACE=false
+      - TS_HOSTNAME=tailscale.home.matthijsbos.nl
+    volumes:
+      - "{{ tailscale_connector_dir }}:/var/lib/tailscale"
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    networks:
+      - "{{ tailscale_network }}"
+
+  traffic-bridge:
+    image: alpine/socat:latest
+    container_name: traffic-bridge
+    restart: unless-stopped
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - "socat UDP4-LISTEN:53,fork,reuseaddr UDP4:{{ tailscale_pihole_hostname }}:53 & socat TCP4-LISTEN:80,fork,reuseaddr TCP4:npm:80 & socat TCP4-LISTEN:443,fork,reuseaddr TCP4:npm:443 & wait"
+    network_mode: "container:tailscale-connector"
+    depends_on:
+      - tailscale-connector
+      - "{{ tailscale_pihole_hostname }}"
+
+  "{{ tailscale_pihole_hostname }}":
+    image: pihole/pihole:latest
+    container_name: "{{ tailscale_pihole_hostname }}"
+    restart: unless-stopped
+    environment:
+      TZ: 'Europe/Amsterdam'
+      FTLCONF_webserver_api_password: '{{ tailscale_pihole_password }}'
+      DNSMASQ_USER: 'root'
+    volumes:
+      - "{{ tailscale_pihole_dir }}:/etc/pihole"
+      - "{{ tailscale_pihole_dir }}/dnsmasq.d:/etc/dnsmasq.d"
+    networks:
+      - "{{ tailscale_network }}"
+
+networks:
+  "{{ tailscale_network }}":
+    name: "{{ tailscale_network }}"
+    driver: bridge

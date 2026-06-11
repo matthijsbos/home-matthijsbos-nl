@@ -1,0 +1,117 @@
+---
+- name: Deploy tailscale and VPN dns
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure Tailscale group exists
+      ansible.builtin.group:
+        name: "{{ tailscale_group }}"
+        state: present
+
+    - name: Ensure Tailscale user exists
+      ansible.builtin.user:
+        name: "{{ tailscale_user }}"
+        group: "{{ tailscale_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+
+    - name: Create Tailscale server deployment directory
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ tailscale_user }}"
+        group: "{{ tailscale_group }}"
+        mode: '0755'
+      loop:
+        - "{{ tailscale_connector_dir }}"
+        - "{{ tailscale_pihole_dir }}"
+
+    - name: Deploy Tailscale stack
+      community.docker.docker_compose_v2:
+        project_name: tailscale # Required when not using a directory (project_src)
+        state: present
+        pull: always
+        remove_orphans: true
+        definition: "{{ lookup('ansible.builtin.template', '../templates/tailscale_docker_compose.yml.j2') | from_yaml }}"
+      register: tailscale_compose_output
+
+    - name: Ensure Tailscale-Connector Local DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ tailscale_connector_domain }}"
+        target: "{{ srv_9698_domain }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Ensure Tailscale-Pihole Local DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ tailscale_pihole_domain }}"
+        target: "{{ npm_domain }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch NPM API token
+      nils_ost.proxymanager.token:
+        host: "{{ npm_domain }}"
+        port: 81
+        protocol: "http"
+        user: "{{ npm_user }}"
+        password: "{{ npm_password }}"
+      register: npm_auth
+      delegate_to: localhost
+      become: false
+
+    - name: Get certificate refernce
+      nils_ost.proxymanager.certificate:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ tailscale_pihole_certificate_domain }}"
+        provider: 'other'
+        state: present
+      delegate_to: localhost
+      become: false
+      register: certificate
+
+    - name: Configure NPM
+      nils_ost.proxymanager.proxy:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ tailscale_pihole_domain }}"
+        forward_scheme: "http"
+        forward_host: "{{ tailscale_pihole_hostname }}"
+        forward_port: 80
+        allow_websockets: true
+        block_exploits: true
+        certificate_id: "{{ certificate.item.id }}"
+        state: present
+      delegate_to: localhost
+      become: false
+
+
+
+    - name: Ensure Tailscale-Pihole Tailscale VPN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ tailscale_pihole_domain }}"
+        target: "{{ npm_domain }}"
+        state: present
+        url: "{{ tailscale_pihole_url }}"
+        password: "{{ tailscale_pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Ensure Tailscale-Connector Tailscale VPN DNS record exists
+      sbarbett.pihole.local_a_record:
+        host: "{{ tailscale_connector_domain }}"
+        ip: "{{ tailscale_connector_ip }}"
+        state: present
+        url: "{{ tailscale_pihole_url }}"
+        password: "{{ tailscale_pihole_password }}"
+      delegate_to: localhost
+      become: false

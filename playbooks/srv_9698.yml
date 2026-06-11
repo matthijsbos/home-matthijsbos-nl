@@ -1,6 +1,6 @@
 ---
 - name: Initialize srv-9698
-  hosts: localhost
+  hosts: ugreen_nas
   become: true
   tasks:
     - name: Ensure LAN DNS record exists
@@ -12,3 +12,8 @@
         password: "{{ pihole_password }}"
       delegate_to: localhost
       become: false
+    - name: Ensure matthijsbos is in the docker group
+      ansible.builtin.user:
+        name: matthijsbos
+        groups: docker
+        append: true

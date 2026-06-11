@@ -1,0 +1,72 @@
+name: immich
+services:
+  "{{ immich_server_hostname }}":
+    container_name: "{{ immich_server_hostname }}"
+    image: ghcr.io/immich-app/immich-server:{{ immich_version }}
+    volumes:
+      - "{{ immich_photos_dir }}:/usr/src/app/upload"
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      DB_HOSTNAME: "{{ immich_db_host }}"
+      DB_PORT: "{{ immich_db_port }}"
+      DB_DATABASE_NAME: "{{ immich_db_database }}"
+      DB_USERNAME: "{{ immich_db_user }}"
+      DB_PASSWORD: "{{ immich_db_password }}"
+      IMMICH_JWT_SECRET: "{{ immich_jwt_secret }}"
+      APP_PORT: "{{ immich_server_port }}"
+    ports:
+      - "{{ immich_server_port }}:{{ immich_server_port }}"
+    command: "/usr/src/app/server/bin/start.sh immich"
+    depends_on:
+      - immich-machine-learning
+      - redis
+      - database
+    restart: unless-stopped
+    networks:
+      - "{{ immich_network }}"
+
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    image: ghcr.io/immich-app/immich-machine-learning:{{ immich_version }}
+    volumes:
+      - model-cache:/cache
+    restart: unless-stopped
+    healthcheck:
+      disable: false
+    depends_on:
+      - redis
+    networks:
+      - "{{ immich_network }}"
+
+  redis:
+    container_name: immich_redis
+    image: docker.io/redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - "{{ immich_network }}"
+
+  database:
+    container_name: immich_postgres
+    image: docker.io/tensorchord/pgvecto-rs:pg14-v0.2.0
+    environment:
+      POSTGRES_DB: immich
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "{{ immich_db_password }}"
+    volumes:
+      - "{{ immich_postgress_config_dir }}/postgres:/var/lib/postgresql/data"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    networks:
+      - "{{ immich_network }}"
+    restart: unless-stopped
+
+volumes:
+  model-cache:
+
+
+networks:
+  "{{ immich_network }}":
+    name: "{{ immich_network }}"
+    driver: bridge

@@ -1,0 +1,133 @@
+---
+- name: Deploy Lightweight Immich on Ugreen NAS (Volume 3 Pathing)
+  hosts: ugreen_nas
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Create dedicated immich user
+      ansible.builtin.user:
+        name: immich
+        state: present
+        createhome: true
+        shell: /usr/sbin/nologin
+
+    - name: Construct precise infrastructure directory trees on volume3
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "immich"
+        group: "immich"
+        mode: '0755'
+      loop:
+        - "{{ immich_config_dir }}"
+        - "{{ immich_photos_dir }}"
+        - "{{ immich_postgress_config_dir }}"
+
+    - name: Check whether Immich compose file exists
+      ansible.builtin.stat:
+        path: "{{ immich_config_dir }}/docker-compose.yml"
+      register: immich_compose_file
+
+    - name: Bring up the Immich stack using docker compose v2
+      community.docker.docker_compose_v2:
+        project_name: "{{ immich_project_name }}"
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/immich_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ immich_domain }}"
+        target: srv-9698.home.matthijsbos.nl
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Ensure Tailscale VPN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ immich_domain }}"
+        target: "{{ npm_domain }}"
+        state: present
+        url: "{{ tailscale_pihole_url }}"
+        password: "{{ tailscale_pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch NPM API token
+      nils_ost.proxymanager.token:
+        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
+        port: 81
+        protocol: "http"
+        user: "{{ npm_user }}"  # Update if you changed your NPM login
+        password: "{{ npm_password }}"           # Update to your actual NPM password
+      register: npm_auth
+      delegate_to: localhost
+      become: false
+
+    - name: Get certificate refernce
+      nils_ost.proxymanager.certificate:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ immich_certificate_domain }}"
+        provider: 'other'
+        state: present
+      delegate_to: localhost
+      become: false
+      register: certificate
+
+    - name: Configure OpenClaw Proxy Host in Existing NPM
+      nils_ost.proxymanager.proxy:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ immich_domain }}"
+        forward_scheme: "http"
+        forward_host: "{{ immich_server_hostname }}"
+        forward_port: "{{ immich_server_port }}"
+        allow_websockets: true
+        block_exploits: true
+        certificate_id: "{{ certificate.item.id }}"
+        state: present
+      delegate_to: localhost
+      become: false
+
+# - name: Baseline Configuration and Docker Setup
+#   hosts: steam_deck_ubuntu
+#   become: true
+#   gather_facts: true
+
+#   vars:
+#     # Immich machine-learning container settings
+#     immich_version: "v2.7.5"
+#     immich_model_cache_volume: "immich_model_cache"
+
+#   tasks:
+#     - name: Ensure user is in the video group for GPU access
+#       ansible.builtin.user:
+#         name: "{{ ansible_user }}"
+#         groups: video
+#         append: true
+#         state: present
+#     - name: Create Immich model-cache Docker volume
+#       community.docker.docker_volume:
+#         name: "{{ immich_model_cache_volume }}"
+#         state: present
+#     - name: Deploy immich-machine-learning container
+#       community.docker.docker_container:
+#         name: immich_machine_learning
+#         image: "ghcr.io/immich-app/immich-machine-learning:{{ immich_version }}"
+#         volumes:
+#           - "{{ immich_model_cache_volume }}:/cache"
+#         devices:
+#           - "/dev/dri:/dev/dri"
+#         groups:                  # <-- Ensure this says 'groups' and not 'group_add'
+#           - video
+#         env:
+#           LIBVA_DRIVERS_PATH: "/usr/lib/x86_64-linux-gnu/dri"
+#         restart_policy: unless-stopped
+#         state: started
+#         published_ports:        # <-- Add this block to expose the port
+#           - "3003:3003"
+

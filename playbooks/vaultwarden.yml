@@ -1,0 +1,90 @@
+---
+- name: Deploy Vaultwarden on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure Vaultwarden group exists
+      ansible.builtin.group:
+        name: "{{ vaultwarden_group }}"
+        state: present
+
+    - name: Ensure Vaultwarden user exists
+      ansible.builtin.user:
+        name: "{{ vaultwarden_user }}"
+        group: "{{ vaultwarden_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+
+    - name: Create Vaultwarden server deployment directory
+      ansible.builtin.file:
+        path: "{{ vaultwarden_server_dir }}"
+        state: directory
+        owner: "{{ vaultwarden_user }}"
+        group: "{{ vaultwarden_group }}"
+        mode: '0755'
+
+    - name: Deploy Vaultwarden stack
+      community.docker.docker_compose_v2:
+        project_name: vaultwarden # Required when not using a directory (project_src)
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ vaultwarden_domain }}"
+        target: srv-9698.home.matthijsbos.nl
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Ensure Tailscale VPN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ vaultwarden_domain }}"
+        target: "{{ npm_domain }}"
+        state: present
+        url: "{{ tailscale_pihole_url }}"
+        password: "{{ tailscale_pihole_password }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch NPM API token
+      nils_ost.proxymanager.token:
+        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
+        port: 81
+        protocol: "http"
+        user: "{{ npm_user }}"  # Update if you changed your NPM login
+        password: "{{ npm_password }}"           # Update to your actual NPM password
+      register: npm_auth
+      delegate_to: localhost
+      become: false
+
+    - name: Get certificate refernce
+      nils_ost.proxymanager.certificate:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ vaultwarden_certificate_domain }}"
+        provider: 'other'
+        state: present
+      delegate_to: localhost
+      become: false
+      register: certificate
+
+    - name: Configure OpenClaw Proxy Host in Existing NPM
+      nils_ost.proxymanager.proxy:
+        url: "{{ npm_auth.url }}"
+        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
+        domain_name: "{{ vaultwarden_domain }}"
+        forward_scheme: "http"
+        forward_host: "{{ vaultwarden_server_hostname }}"
+        forward_port: 80
+        allow_websockets: true
+        block_exploits: true
+        certificate_id: "{{ certificate.item.id }}"
+        state: present
+      delegate_to: localhost
+      become: false

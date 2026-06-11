@@ -1,0 +1,19 @@
+name: openclaw
+services:
+  "{{ vaultwarden_server_hostname }}":
+    image: vaultwarden/server:latest
+    container_name: "{{ vaultwarden_server_hostname }}"
+    restart: unless-stopped
+    environment:
+      DOMAIN: "https://{{ vaultwarden_domain }}"
+    volumes:
+      - "{{ vaultwarden_server_dir }}:/data/"
+    ports:
+      - 8000:80
+    networks:
+      - "{{ vaultwarden_network }}"
+
+networks:
+  "{{ vaultwarden_network }}":
+    name: "{{ vaultwarden_network }}"
+    driver: bridge

@@ -1,0 +1,14 @@
+---
+- name: Initialize srv-1d86
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_a_record:
+        host: "{{ srv_1d86_domain }}"
+        ip: "{{ srv_1d86_ip }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false

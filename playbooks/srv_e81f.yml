@@ -1,0 +1,14 @@
+---
+- name: Initialize srv-e81f
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_a_record:
+        host: "{{ srv_e81f_domain }}"
+        ip: "{{ srv_e81f_ip }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false

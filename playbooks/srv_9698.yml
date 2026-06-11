@@ -1,0 +1,14 @@
+---
+- name: Initialize srv-9698
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_a_record:
+        host: "{{ srv_9698_domain }}"
+        ip: "{{ srv_9698_ip }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false

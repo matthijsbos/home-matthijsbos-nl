@@ -1,0 +1,23 @@
+---
+- name: Deploy NPM on UGREEN NAS
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Ensure LAN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ npm_domain }}"
+        target: "{{ srv_9698_domain }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+    - name: Ensure Taiscale VPN DNS record exists
+      sbarbett.pihole.local_cname:
+        host: "{{ npm_domain }}"
+        target: "{{ tailscale_connector_domain }}"
+        state: present
+        url: "{{ tailscale_pihole_url }}"
+        password: "{{ tailscale_pihole_password }}"
+      delegate_to: localhost
+      become: false

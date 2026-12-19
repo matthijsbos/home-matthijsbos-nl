@@ -2,16 +2,17 @@
 - name: Initialize srv-9698
   hosts: ugreen_nas
   become: true
+  roles:
+    - role: dns_a
+      vars:
+        dns_a_host: "{{ srv_9698_domain }}"
+        dns_a_lan_ip: "{{ srv_9698_lan_ip }}"
+        dns_a_netbird_ip: "{{ srv_9698_netbird_ip }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ nas_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
-    - name: Ensure LAN DNS record exists
-      sbarbett.pihole.local_a_record:
-        host: "{{ srv_9698_domain }}"
-        ip: "{{ srv_9698_ip }}"
-        state: present
-        url: "{{ pihole_url }}"
-        password: "{{ pihole_password }}"
-      delegate_to: localhost
-      become: false
     - name: Ensure matthijsbos is in the docker group
       ansible.builtin.user:
         name: matthijsbos

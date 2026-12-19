@@ -6,3 +6,38 @@
       vars:
         dns_cname_host: "{{ speedtest_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+
+- name: Deploy Speedtest Tracker on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure Speedtest Tracker group exists
+      ansible.builtin.group:
+        name: "{{ speedtest_tracker_group }}"
+        state: present
+      register: speedtest_tracker_group_info
+
+    - name: Ensure Speedtest Tracker user exists
+      ansible.builtin.user:
+        name: "{{ speedtest_tracker_user }}"
+        group: "{{ speedtest_tracker_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+      register: speedtest_tracker_user_info
+
+    - name: Create Speedtest Tracker configuration directory
+      ansible.builtin.file:
+        path: "{{ speedtest_tracker_config_dir }}"
+        state: directory
+        owner: "{{ speedtest_tracker_user }}"
+        group: "{{ speedtest_tracker_group }}"
+        mode: '0755'
+
+    - name: Deploy Speedtest Tracker stack
+      community.docker.docker_compose_v2:
+        project_name: speedtest-tracker
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"

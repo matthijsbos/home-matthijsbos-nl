@@ -1,7 +1,7 @@
-name: openclaw
+name: vaultwarden
 services:
   "{{ vaultwarden_server_hostname }}":
-    image: vaultwarden/server:latest
+    image: "{{ vaultwarden_server_image }}"
     container_name: "{{ vaultwarden_server_hostname }}"
     restart: unless-stopped
     environment:

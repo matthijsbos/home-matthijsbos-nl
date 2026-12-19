@@ -2,6 +2,11 @@
 - name: Deploy Vaultwarden on UGREEN NAS
   hosts: ugreen_nas
   become: true
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ vaultwarden_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
     - name: Ensure Vaultwarden group exists
       ansible.builtin.group:
@@ -32,33 +37,13 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure LAN DNS record exists
-      sbarbett.pihole.local_cname:
-        host: "{{ vaultwarden_domain }}"
-        target: srv-9698.home.matthijsbos.nl
-        state: present
-        url: "{{ pihole_url }}"
-        password: "{{ pihole_password }}"
-      delegate_to: localhost
-      become: false
-
-    - name: Ensure Tailscale VPN DNS record exists
-      sbarbett.pihole.local_cname:
-        host: "{{ vaultwarden_domain }}"
-        target: "{{ npm_domain }}"
-        state: present
-        url: "{{ tailscale_pihole_url }}"
-        password: "{{ tailscale_pihole_password }}"
-      delegate_to: localhost
-      become: false
-
     - name: Fetch NPM API token
       nils_ost.proxymanager.token:
-        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
-        port: 81
-        protocol: "http"
-        user: "{{ npm_user }}"  # Update if you changed your NPM login
-        password: "{{ npm_password }}"           # Update to your actual NPM password
+        host: "{{ npm_domain }}"
+        port: 443
+        protocol: "https"
+        user: "{{ npm_user }}"
+        password: "{{ npm_password }}"
       register: npm_auth
       delegate_to: localhost
       become: false
@@ -74,7 +59,7 @@
       become: false
       register: certificate
 
-    - name: Configure OpenClaw Proxy Host in Existing NPM
+    - name: Configure Proxy Host in Existing NPM
       nils_ost.proxymanager.proxy:
         url: "{{ npm_auth.url }}"
         token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"

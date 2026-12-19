@@ -1,0 +1,31 @@
+name: netbird
+
+services:
+  netbird-client:
+    image: netbirdio/netbird:0.85.2-rootless
+    container_name: netbird-client
+    restart: unless-stopped
+    user: "{{ netbird_user_info.uid }}:{{ netbird_group_info.gid }}"
+    environment:
+      - NB_SETUP_KEY={{ netbird_setup_key }}
+      - NB_HOSTNAME={{ ansible_hostname }}
+    volumes:
+      - "{{ netbird_client_dir }}:/var/lib/netbird"
+    networks:
+      - "{{ netbird_network }}"
+
+  netbird-traffic-bridge:
+    image: alpine/socat:latest
+    restart: unless-stopped
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - "socat TCP4-LISTEN:80,fork,reuseaddr TCP4:npm:80 & socat TCP4-LISTEN:443,fork,reuseaddr TCP4:npm:443 & wait"
+    network_mode: "service:netbird-client"
+    depends_on:
+      - netbird-client
+
+networks:
+  "{{ netbird_network }}":
+    name: "{{ netbird_network }}"
+    driver: bridge

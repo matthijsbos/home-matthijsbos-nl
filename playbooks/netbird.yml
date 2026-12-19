@@ -1,0 +1,39 @@
+---
+- name: Deploy netbird dns
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure Netbird group exists
+      ansible.builtin.group:
+        name: "{{ netbird_group }}"
+        state: present
+      register: netbird_group_info
+
+    - name: Ensure Netbird user exists
+      ansible.builtin.user:
+        name: "{{ netbird_user }}"
+        group: "{{ netbird_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+      register: netbird_user_info
+
+    - name: Create Netbird server deployment directory
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ netbird_user }}"
+        group: "{{ netbird_group }}"
+        mode: '0755'
+      loop:
+        - "{{ netbird_client_dir }}"
+
+    - name: Deploy Netbird stack
+      community.docker.docker_compose_v2:
+        project_name: netbird
+        state: present
+        pull: always
+        remove_orphans: true
+        definition: "{{ lookup('ansible.builtin.template', '../templates/netbird_docker_compose.yml.j2') | from_yaml }}"
+      register: netbird_compose_output

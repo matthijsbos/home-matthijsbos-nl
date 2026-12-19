@@ -3,6 +3,7 @@ services:
   "{{ vaultwarden_server_hostname }}":
     image: "{{ vaultwarden_server_image }}"
     container_name: "{{ vaultwarden_server_hostname }}"
+    user: "{{ vaultwarden_uid }}:{{ vaultwarden_gid }}"
     restart: unless-stopped
     environment:
       DOMAIN: "https://{{ vaultwarden_domain }}"

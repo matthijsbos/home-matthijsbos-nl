@@ -11,18 +11,20 @@
     - name: Ensure Vaultwarden group exists
       ansible.builtin.group:
         name: "{{ vaultwarden_group }}"
+        gid: "{{ vaultwarden_gid }}"
         state: present
 
     - name: Ensure Vaultwarden user exists
       ansible.builtin.user:
         name: "{{ vaultwarden_user }}"
+        uid: "{{ vaultwarden_uid }}"
         group: "{{ vaultwarden_group }}"
         create_home: false
         shell: /usr/sbin/nologin
         system: true
         state: present
 
-    - name: Create Vaultwarden server deployment directory
+    - name: Ensure Vaultwarden server deployment directory exists
       ansible.builtin.file:
         path: "{{ vaultwarden_server_dir }}"
         state: directory
@@ -36,6 +38,13 @@
         state: present
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure administrator access to Vaultwarden data
+      ansible.builtin.include_role:
+        name: storage_admin_access
+      vars:
+        storage_admin_acl_paths:
+          - "{{ vaultwarden_server_dir }}"
 
     - name: Fetch NPM API token
       nils_ost.proxymanager.token:

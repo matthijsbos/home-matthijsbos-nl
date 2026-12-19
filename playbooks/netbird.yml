@@ -1,7 +1,11 @@
 ---
 - name: Deploy netbird dns
-  hosts: ugreen_nas
+  hosts:
+    # - ugreen_nas
+    - backup_server
+  gather_facts: true
   become: true
+
   tasks:
     - name: Ensure Netbird group exists
       ansible.builtin.group:
@@ -19,15 +23,23 @@
         state: present
       register: netbird_user_info
 
-    - name: Create Netbird server deployment directory
+    - name: Create Netbird client deployment directory
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
         owner: "{{ netbird_user }}"
         group: "{{ netbird_group }}"
-        mode: '0755'
+        mode: "0755"
       loop:
         - "{{ netbird_client_dir }}"
+
+    - name: Ensure Netbird persistent state directory exists
+      ansible.builtin.file:
+        path: "{{ netbird_state_dir | default(netbird_client_dir ~ '/state') }}"
+        state: directory
+        owner: "{{ netbird_user }}"
+        group: "{{ netbird_group }}"
+        mode: "0750"
 
     - name: Deploy Netbird stack
       community.docker.docker_compose_v2:

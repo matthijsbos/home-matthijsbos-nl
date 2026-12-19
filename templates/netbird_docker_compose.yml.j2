@@ -1,5 +1,3 @@
-name: netbird
-
 services:
   netbird-client:
     image: netbirdio/netbird:0.85.2-rootless
@@ -9,6 +7,8 @@ services:
     environment:
       - NB_SETUP_KEY={{ netbird_setup_key }}
       - NB_HOSTNAME={{ ansible_hostname }}
+      - HOME=/var/lib/netbird
+      - XDG_CONFIG_HOME=/var/lib/netbird/.config
     volumes:
       - "{{ netbird_client_dir }}:/var/lib/netbird"
     networks:
@@ -18,9 +18,9 @@ services:
     image: alpine/socat:latest
     restart: unless-stopped
     entrypoint:
-      - "/bin/sh"
-      - "-c"
-      - "socat TCP4-LISTEN:80,fork,reuseaddr TCP4:npm:80 & socat TCP4-LISTEN:443,fork,reuseaddr TCP4:npm:443 & wait"
+      - /bin/sh
+      - -c
+      - socat TCP4-LISTEN:80,fork,reuseaddr TCP4:npm:80 & socat TCP4-LISTEN:443,fork,reuseaddr TCP4:npm:443 & wait
     network_mode: "service:netbird-client"
     depends_on:
       - netbird-client

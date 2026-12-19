@@ -3,8 +3,8 @@ services:
     image: lscr.io/linuxserver/speedtest-tracker:latest
     container_name: speedtest-tracker
     environment:
-      - PUID={{ speedtest_tracker_user_info.uid }}
-      - PGID={{ speedtest_tracker_group_info.gid }}
+      - PUID={{ speedtest_tracker_uid }}
+      - PGID={{ speedtest_tracker_gid }}
       - TZ=Europe/Amsterdam
       - APP_KEY=base64:o6H+C5moKLoNbuTaRzAQ+N1BencJqamOIA1TRmVnitg=
       - SPEEDTEST_SCHEDULE=0 * * * *
@@ -14,9 +14,9 @@ services:
     ports:
       - "8081:80"
     networks:
-      - monitor_bridge
+      - "{{ speedtest_network }}"
     restart: unless-stopped
 
 networks:
-  monitor_bridge:
+  "{{ speedtest_network }}":
     external: true

@@ -11,21 +11,28 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Ensure Speedtest bridge network exists
+      community.docker.docker_network:
+        name: "{{ speedtest_network }}"
+        driver: bridge
+        state: present
+        appends: true
+
     - name: Ensure Speedtest Tracker group exists
       ansible.builtin.group:
         name: "{{ speedtest_tracker_group }}"
+        gid: "{{ speedtest_tracker_gid }}"
         state: present
-      register: speedtest_tracker_group_info
 
     - name: Ensure Speedtest Tracker user exists
       ansible.builtin.user:
         name: "{{ speedtest_tracker_user }}"
+        uid: "{{ speedtest_tracker_uid }}"
         group: "{{ speedtest_tracker_group }}"
         create_home: false
         shell: /usr/sbin/nologin
         system: true
         state: present
-      register: speedtest_tracker_user_info
 
     - name: Create Speedtest Tracker configuration directory
       ansible.builtin.file:
@@ -41,3 +48,10 @@
         state: present
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure administrator access to Speedtest Tracker data
+      ansible.builtin.include_role:
+        name: storage_admin_access
+      vars:
+        storage_admin_acl_paths:
+          - "{{ speedtest_tracker_config_dir }}"

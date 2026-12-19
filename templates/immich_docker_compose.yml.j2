@@ -47,13 +47,15 @@ services:
 
   database:
     container_name: immich_postgres
-    image: docker.io/tensorchord/pgvecto-rs:pg14-v0.2.0
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
     environment:
-      POSTGRES_DB: immich
-      POSTGRES_USER: postgres
+      POSTGRES_DB: "{{ immich_db_database }}"
+      POSTGRES_USER: "{{ immich_db_user }}"
       POSTGRES_PASSWORD: "{{ immich_db_password }}"
+      POSTGRES_INITDB_ARGS: "--data-checksums"
     volumes:
       - "{{ immich_postgress_config_dir }}/postgres:/var/lib/postgresql/data"
+    shm_size: 128mb
     deploy:
       resources:
         limits:
@@ -64,7 +66,6 @@ services:
 
 volumes:
   model-cache:
-
 
 networks:
   "{{ immich_network }}":

@@ -3,7 +3,11 @@
   hosts: ugreen_nas
   become: true
   gather_facts: true
-
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ immich_domain }}"
+        dns_cname_target: "{{ immich_server_hostname }}"
   tasks:
     - name: Create dedicated immich user
       ansible.builtin.user:
@@ -36,33 +40,13 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/immich_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure LAN DNS record exists
-      sbarbett.pihole.local_cname:
-        host: "{{ immich_domain }}"
-        target: srv-9698.home.matthijsbos.nl
-        state: present
-        url: "{{ pihole_url }}"
-        password: "{{ pihole_password }}"
-      delegate_to: localhost
-      become: false
-
-    - name: Ensure Tailscale VPN DNS record exists
-      sbarbett.pihole.local_cname:
-        host: "{{ immich_domain }}"
-        target: "{{ npm_domain }}"
-        state: present
-        url: "{{ tailscale_pihole_url }}"
-        password: "{{ tailscale_pihole_password }}"
-      delegate_to: localhost
-      become: false
-
     - name: Fetch NPM API token
       nils_ost.proxymanager.token:
-        host: "{{ npm_domain }}"  # Connects to  pip install requestsyour existing NPM Admin UI port
-        port: 81
-        protocol: "http"
-        user: "{{ npm_user }}"  # Update if you changed your NPM login
-        password: "{{ npm_password }}"           # Update to your actual NPM password
+        host: "{{ npm_domain }}"
+        port: 443
+        protocol: "https"
+        user: "{{ npm_user }}"
+        password: "{{ npm_password }}"
       register: npm_auth
       delegate_to: localhost
       become: false

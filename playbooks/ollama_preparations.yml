@@ -30,4 +30,43 @@
         state: present
         update_cache: yes
 
+    - name: Check if consoleblank is already present in GRUB
+      ansible.builtin.command: grep -q "consoleblank=" /etc/default/grub
+      register: consoleblank_check
+      failed_when: false
+      changed_when: false
 
+    - name: Append consoleblank=300 (5 minutes) to GRUB_CMDLINE_LINUX_DEFAULT
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        backrefs: true
+        regexp: '^(GRUB_CMDLINE_LINUX_DEFAULT=".*)"$'
+        line: '\1 consoleblank=300"'
+      when: consoleblank_check.rc != 0
+      register: grub_append
+
+    - name: Update existing consoleblank value to 300 if already present
+      ansible.builtin.replace:
+        path: /etc/default/grub
+        regexp: 'consoleblank=\d+'
+        replace: 'consoleblank=300'
+      when: consoleblank_check.rc == 0
+      register: grub_replace
+
+    - name: Update GRUB
+      ansible.builtin.command: update-grub
+      when: grub_replace.changed or grub_append.changed
+      
+
+    - name: Blacklist noisy Steam Deck inputs to prevent TTY ghost wakes
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/steamdeck-blacklist.conf
+        content: |
+          # Disable touchscreen digitizer and gamepad to prevent TTY ghost wakes
+          blacklist hid_multitouch
+          blacklist hid_steam
+      register: blacklist_conf
+
+    - name: Update initramfs to apply blacklist
+      ansible.builtin.command: update-initramfs -u
+      when: blacklist_conf.changed

@@ -1,7 +1,8 @@
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:2
+    image: louislam/uptime-kuma:2-rootless
     container_name: uptime-kuma
+    user: "{{ uptime_kuma_uid }}:{{ uptime_kuma_gid }}"
     environment:
       - TZ=Europe/Amsterdam
     volumes:
@@ -9,9 +10,9 @@ services:
     ports:
       - "3001:3001"
     networks:
-      - monitor_bridge
+      - "{{ uptime_network }}"
     restart: unless-stopped
 
 networks:
-  monitor_bridge:
+  "{{ uptime_network }}":
     external: true

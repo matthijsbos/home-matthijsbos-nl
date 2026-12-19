@@ -11,10 +11,35 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Ensure Uptime Kuma group exists
+      ansible.builtin.group:
+        name: "{{ uptime_kuma_group }}"
+        gid: "{{ uptime_kuma_gid }}"
+        state: present
+
+    - name: Ensure Uptime Kuma service user exists
+      ansible.builtin.user:
+        name: "{{ uptime_kuma_user }}"
+        uid: "{{ uptime_kuma_uid }}"
+        group: "{{ uptime_kuma_group }}"
+        create_home: false
+        shell: /usr/sbin/nologin
+        system: true
+        state: present
+
+    - name: Ensure Uptime Kuma bridge network exists
+      community.docker.docker_network:
+        name: "{{ uptime_network }}"
+        driver: bridge
+        state: present
+        appends: true
+
     - name: Create Uptime Kuma data directory
       ansible.builtin.file:
         path: "{{ uptime_kuma_data_dir }}"
         state: directory
+        owner: "{{ uptime_kuma_user }}"
+        group: "{{ uptime_kuma_group }}"
         mode: '0755'
 
     - name: Deploy Uptime Kuma stack
@@ -23,3 +48,10 @@
         state: present
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/uptime_kuma_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure administrator access to Uptime Kuma data
+      ansible.builtin.include_role:
+        name: storage_admin_access
+      vars:
+        storage_admin_acl_paths:
+          - "{{ uptime_kuma_data_dir }}"

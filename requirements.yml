@@ -6,3 +6,5 @@ collections:
   - name: community.docker
   - name: nils_ost.proxymanager
   - name: sbarbett.pihole
+  - name: https://github.com/netbirdio/ansible-netbird/releases/download/v1.6.0/community-ansible_netbird-1.6.0.tar.gz
+

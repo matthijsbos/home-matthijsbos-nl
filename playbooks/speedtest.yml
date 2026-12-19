@@ -1,0 +1,8 @@
+- name: Setup DNS records for speedtest
+  hosts: localhost
+  become: false
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ speedtest_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"

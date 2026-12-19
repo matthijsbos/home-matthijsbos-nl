@@ -1,0 +1,9 @@
+---
+- name: Setup DNS records for home assistant
+  hosts: localhost
+  become: false
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ homeassistant_domain }}"
+        dns_cname_target: "{{ srv_e81f_domain }}"

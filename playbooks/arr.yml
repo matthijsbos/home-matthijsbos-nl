@@ -1,0 +1,28 @@
+- name: Setup DNS records for arr stack
+  hosts: localhost
+  become: false
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ radarr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ sonarr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ bazarr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ flaresolverr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ prowlarr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ profilarr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"

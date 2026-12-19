@@ -1,0 +1,56 @@
+---
+- name: Ensure LAN A record exists in Pi-hole
+  sbarbett.pihole.local_a_record:
+    host: "{{ dns_a_host }}"
+    ip: "{{ dns_a_lan_ip }}"
+    state: present
+    url: "{{ pihole_url }}"
+    password: "{{ pihole_password }}"
+  delegate_to: localhost
+
+- name: Fetch existing NetBird DNS zones
+  ansible.builtin.uri:
+    url: "{{ dns_a_netbird_api_url }}/api/dns/zones"
+    method: GET
+    headers:
+      Authorization: "Token {{ netbird_api_token }}"
+      Accept: application/json
+    return_content: true
+  register: netbird_zones_resp
+  delegate_to: localhost
+  no_log: true
+
+- name: Build merged records list keeping existing zone records
+  ansible.builtin.set_fact:
+    netbird_merged_records: >-
+      {%- set zone_records = (netbird_zones_resp.json | default([]))
+            | selectattr('domain', 'equalto', dns_a_netbird_zone_domain)
+            | map(attribute='records')
+            | flatten -%}
+      {%- set kept = [] -%}
+      {%- for r in zone_records if r.name != dns_a_host -%}
+        {%- set _ = kept.append({
+          'name': r.name,
+          'type': r.type,
+          'content': r.content,
+          'ttl': (r.ttl | int)
+        }) -%}
+      {%- endfor -%}
+      {{
+        kept + [{
+          'name': dns_a_host,
+          'type': 'A',
+          'content': dns_a_netbird_ip,
+          'ttl': (dns_a_netbird_ttl | int)
+        }]
+      }}
+
+- name: Ensure A record exists in NetBird DNS zone without dropping others
+  community.ansible_netbird.netbird_dns_zone:
+    api_url: "{{ dns_a_netbird_api_url }}"
+    api_token: "{{ netbird_api_token }}"
+    domain: "{{ dns_a_netbird_zone_domain }}"
+    state: present
+    records: "{{ netbird_merged_records }}"
+  delegate_to: localhost
+  no_log: true

@@ -1,0 +1,4 @@
+---
+dns_a_netbird_api_url: https://api.netbird.io
+dns_a_netbird_zone_domain: home.matthijsbos.nl
+dns_a_netbird_ttl: 300

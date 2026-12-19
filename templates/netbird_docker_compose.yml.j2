@@ -3,7 +3,7 @@ services:
     image: netbirdio/netbird:0.85.2-rootless
     container_name: netbird-client
     restart: unless-stopped
-    user: "{{ netbird_user_info.uid }}:{{ netbird_group_info.gid }}"
+    user: "{{ netbird_uid }}:{{ netbird_gid }}"
     environment:
       - NB_SETUP_KEY={{ netbird_setup_key }}
       - NB_HOSTNAME={{ ansible_hostname }}
@@ -16,6 +16,9 @@ services:
 
   netbird-traffic-bridge:
     image: alpine/socat:latest
+    user: "{{ netbird_uid }}:{{ netbird_gid }}"
+    cap_add:
+      - NET_BIND_SERVICE
     restart: unless-stopped
     entrypoint:
       - /bin/sh

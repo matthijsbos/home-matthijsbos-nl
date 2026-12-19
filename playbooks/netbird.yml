@@ -7,21 +7,26 @@
   become: true
 
   tasks:
+    - name: Ensure ACL tools are installed
+      ansible.builtin.package:
+        name: acl
+        state: present
+
     - name: Ensure Netbird group exists
       ansible.builtin.group:
         name: "{{ netbird_group }}"
+        gid: "{{ netbird_gid }}"
         state: present
-      register: netbird_group_info
 
     - name: Ensure Netbird user exists
       ansible.builtin.user:
         name: "{{ netbird_user }}"
+        uid: "{{ netbird_uid }}"
         group: "{{ netbird_group }}"
         create_home: false
         shell: /usr/sbin/nologin
         system: true
         state: present
-      register: netbird_user_info
 
     - name: Create Netbird client deployment directory
       ansible.builtin.file:
@@ -49,3 +54,10 @@
         remove_orphans: true
         definition: "{{ lookup('ansible.builtin.template', '../templates/netbird_docker_compose.yml.j2') | from_yaml }}"
       register: netbird_compose_output
+
+    - name: Ensure administrator access to Netbird state
+      ansible.builtin.include_role:
+        name: storage_admin_access
+      vars:
+        storage_admin_acl_paths:
+          - "{{ netbird_client_dir }}"

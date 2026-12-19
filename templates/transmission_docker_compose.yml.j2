@@ -1,0 +1,52 @@
+services:
+  transmission-openvpn:
+    image: haugene/transmission-openvpn
+    container_name: transmission
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - "{{ transmission_stack_dir }}/transmission-openvpn/config:/config"
+      - "{{ transmission_download_dir }}:/data"
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ transmission_uid }}"
+      PGID: "{{ transmission_gid }}"
+      UMASK_SET: "007"
+      OPENVPN_PROVIDER: PIA
+      OPENVPN_CONFIG: netherlands
+      OPENVPN_USERNAME: {{ transmission_openvpn_username | to_json }}
+      OPENVPN_PASSWORD: {{ transmission_openvpn_password | to_json }}
+      LOCAL_NETWORK: "192.168.86.0/24,172.16.0.0/12,172.17.0.0/16"
+      TRANSMISSION_RPC_USERNAME: {{ transmission_rpc_username | to_json }}
+      TRANSMISSION_RPC_PASSWORD: {{ transmission_rpc_password | to_json }}
+      TRANSMISSION_RPC_AUTHENTICATION_REQUIRED: "true"
+      TRANSMISSION_RPC_HOST_WHITELIST_ENABLED: "false"
+      TRANSMISSION_RPC_WHITELIST_ENABLED: "false"
+      ENABLE_UFW: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+    ports:
+      - "9091:9091"
+    networks:
+      - "{{ transmission_network }}"
+    restart: unless-stopped
+
+  transmission-trackers:
+    image: telnetdoogie/transmission-trackers:latest
+    container_name: transmission-trackers
+    user: "{{ transmission_uid }}:{{ transmission_gid }}"
+    environment:
+      TRANSMISSION_HOST: transmission
+      TRANSMISSION_PORT: "9091"
+      TRANSMISSION_USER: {{ transmission_rpc_username | to_json }}
+      TRANSMISSION_PASS: {{ transmission_rpc_password | to_json }}
+      CRON_STRATEGY: "0 0 * * *"
+    networks:
+      - "{{ transmission_network }}"
+    restart: unless-stopped
+
+networks:
+  "{{ transmission_network }}":
+    external: true

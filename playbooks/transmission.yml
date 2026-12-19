@@ -6,3 +6,206 @@
       vars:
         dns_cname_host: "{{ transmission_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+
+- name: Deploy Transmission stack on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Validate Transmission credentials are provided
+      ansible.builtin.assert:
+        that:
+          - transmission_openvpn_username | length > 0
+          - transmission_openvpn_password | length > 0
+          - transmission_rpc_username | length > 0
+          - transmission_rpc_password | length > 0
+        fail_msg: Provide the Transmission OpenVPN and RPC credentials in group_vars/all.yml.
+
+    - name: Ensure Transmission bridge network exists
+      community.docker.docker_network:
+        name: "{{ transmission_network }}"
+        driver: bridge
+        state: present
+        appends: true
+
+    - name: Ensure Transmission group exists
+      ansible.builtin.group:
+        name: "{{ transmission_group }}"
+        gid: "{{ transmission_gid }}"
+        state: present
+
+    - name: Ensure Arr group exists for download access
+      ansible.builtin.group:
+        name: "{{ arr_group }}"
+        gid: "{{ arr_gid }}"
+        state: present
+
+    - name: Ensure Transmission service user exists
+      ansible.builtin.user:
+        name: "{{ transmission_user }}"
+        uid: "{{ transmission_uid }}"
+        group: "{{ transmission_group }}"
+        system: true
+        create_home: false
+        home: /nonexistent
+        shell: /usr/sbin/nologin
+        state: present
+
+    - name: Ensure Transmission stack directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - "{{ transmission_stack_dir }}"
+        - "{{ transmission_stack_dir }}/transmission-openvpn"
+        - "{{ transmission_stack_dir }}/transmission-trackers"
+
+    - name: Ensure Transmission config is owned by the service user
+      ansible.builtin.file:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        state: directory
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+
+    - name: Ensure Transmission config directory permissions
+      ansible.builtin.file:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        state: directory
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+        mode: '0700'
+
+    - name: Ensure download root has service ownership and setgid
+      ansible.builtin.file:
+        path: "{{ transmission_download_dir }}"
+        state: directory
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+        mode: '2770'
+
+    - name: Grant Arr read-only access to downloaded files
+      ansible.posix.acl:
+        path: "{{ transmission_download_dir }}"
+        entity: "{{ arr_group }}"
+        etype: group
+        permissions: r-X
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Set default Arr read-only access to downloads
+      ansible.posix.acl:
+        path: "{{ transmission_download_dir }}"
+        entity: "{{ arr_group }}"
+        etype: group
+        permissions: r-X
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Grant the NAS administrator full access to Transmission data
+      ansible.posix.acl:
+        path: "{{ item }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
+      loop:
+        - "{{ transmission_stack_dir }}"
+        - "{{ transmission_download_dir }}"
+
+    - name: Set default NAS administrator access to Transmission data
+      ansible.posix.acl:
+        path: "{{ item }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+      loop:
+        - "{{ transmission_stack_dir }}"
+        - "{{ transmission_download_dir }}"
+
+    - name: Deploy Transmission stack
+      community.docker.docker_compose_v2:
+        project_name: transmission
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Stop Transmission before normalizing files created during startup
+      community.docker.docker_compose_v2:
+        project_name: transmission
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Normalize administrator ACLs throughout Transmission stack data
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          root="{{ transmission_stack_dir }}"
+          find "$root" -xdev -type d -exec setfacl -m \
+            "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
+          find "$root" -xdev -type f -exec setfacl -m \
+            "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
+        executable: /bin/sh
+
+    - name: Restore full NAS administrator access to Transmission configuration
+      ansible.posix.acl:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Restore default NAS administrator access throughout Transmission configuration
+      ansible.posix.acl:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Start Transmission after permission normalization
+      community.docker.docker_compose_v2:
+        project_name: transmission
+        state: present
+        definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure Transmission config root remains writable by the administrator
+      ansible.builtin.file:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        state: directory
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+        mode: '0770'
+
+    - name: Restore administrator write access to the generated OpenVPN credentials file
+      ansible.builtin.command:
+        cmd: >-
+          setfacl -m
+          u:{{ storage_admin_user }}:rw-,m::rw-
+          {{ transmission_stack_dir }}/transmission-openvpn/config/openvpn-credentials.txt
+
+    - name: Restore administrator ACLs on Transmission files created during startup
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          root="{{ transmission_stack_dir }}/transmission-openvpn/config"
+          find "$root" -ignore_readdir_race -xdev -type d -exec setfacl -m \
+            "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
+          find "$root" -ignore_readdir_race -xdev -type f -exec setfacl -m \
+            "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
+        executable: /bin/sh

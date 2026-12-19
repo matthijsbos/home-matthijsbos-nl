@@ -6,3 +6,217 @@
       vars:
         dns_cname_host: "{{ jellyfin_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+
+- name: Deploy Jellyfin and its Cloudflare tunnel on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Ensure Jellyfin bridge network exists
+      community.docker.docker_network:
+        name: "{{ jellyfin_network }}"
+        driver: bridge
+        state: present
+        appends: true
+
+    - name: Ensure Arr group exists for media access
+      ansible.builtin.group:
+        name: "{{ arr_group }}"
+        gid: "{{ arr_gid }}"
+        state: present
+
+    - name: Ensure Jellyfin group exists
+      ansible.builtin.group:
+        name: "{{ jellyfin_group }}"
+        gid: "{{ jellyfin_gid }}"
+        state: present
+
+    - name: Ensure Jellyfin service user exists
+      ansible.builtin.user:
+        name: "{{ jellyfin_user }}"
+        uid: "{{ jellyfin_uid }}"
+        group: "{{ jellyfin_group }}"
+        system: true
+        create_home: false
+        home: /nonexistent
+        shell: /usr/sbin/nologin
+        state: present
+
+    - name: Create the Jellyfin cache volume when absent
+      community.docker.docker_volume:
+        name: "{{ jellyfin_cache_volume }}"
+        state: present
+      register: jellyfin_cache_volume_creation
+
+    - name: Inspect the Jellyfin cache volume
+      community.docker.docker_volume_info:
+        name: "{{ jellyfin_cache_volume }}"
+      register: jellyfin_cache_volume_info
+
+    - name: Initialize ownership of a newly created Jellyfin cache volume
+      ansible.builtin.file:
+        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+        mode: '0770'
+      when: jellyfin_cache_volume_creation.changed
+
+    - name: Grant the NAS administrator full access to the Jellyfin cache
+      ansible.posix.acl:
+        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Set default NAS administrator access to the Jellyfin cache
+      ansible.posix.acl:
+        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Ensure Jellyfin stack directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop:
+        - "{{ jellyfin_stack_dir }}"
+        - "{{ jellyfin_stack_dir }}/jellyfin"
+
+    - name: Ensure Jellyfin configuration is owned by its service user
+      ansible.builtin.file:
+        path: "{{ jellyfin_stack_dir }}/jellyfin/config"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+
+    - name: Set Jellyfin configuration directory permissions
+      ansible.builtin.file:
+        path: "{{ jellyfin_stack_dir }}/jellyfin/config"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+        mode: '0700'
+
+    - name: Grant the NAS administrator full access to Jellyfin data
+      ansible.posix.acl:
+        path: "{{ jellyfin_stack_dir }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Set default NAS administrator access to Jellyfin data
+      ansible.posix.acl:
+        path: "{{ jellyfin_stack_dir }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Validate Cloudflare tunnel token is provided
+      ansible.builtin.assert:
+        that:
+          - cloudflare_tunnel_token | length > 0
+        fail_msg: Provide the Cloudflare tunnel token in group_vars/all.yml.
+
+    - name: Deploy Jellyfin and Cloudflare tunnel stack
+      community.docker.docker_compose_v2:
+        project_name: jellyfin
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Stop Jellyfin before normalizing files created during startup
+      community.docker.docker_compose_v2:
+        project_name: jellyfin
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Normalize administrator ACLs throughout Jellyfin config and cache data
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          for root in \
+            "{{ jellyfin_stack_dir }}/jellyfin/config" \
+            "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"; do
+            [ -d "$root" ] || continue
+            find "$root" -xdev -type d -exec setfacl -m \
+              "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
+            find "$root" -xdev -type f -exec setfacl -m \
+              "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
+          done
+        executable: /bin/sh
+
+    - name: Restore full NAS administrator access to Jellyfin config and cache trees
+      ansible.posix.acl:
+        path: "{{ item }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
+      loop:
+        - "{{ jellyfin_stack_dir }}/jellyfin/config"
+        - "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+
+    - name: Restore default NAS administrator access throughout Jellyfin config and cache trees
+      ansible.posix.acl:
+        path: "{{ item }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask
+      loop:
+        - "{{ jellyfin_stack_dir }}/jellyfin/config"
+        - "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+
+    - name: Grant the administrator traversal access to Docker engine data
+      ansible.posix.acl:
+        path: /volume3/@docker
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: x
+        state: present
+        recalculate_mask: mask
+
+    - name: Start Jellyfin after permission normalization
+      community.docker.docker_compose_v2:
+        project_name: jellyfin
+        state: present
+        definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure Jellyfin configuration root remains writable by the administrator
+      ansible.builtin.file:
+        path: "{{ jellyfin_stack_dir }}/jellyfin/config"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+        mode: '0770'
+
+    - name: Ensure Jellyfin cache root remains writable by the administrator
+      ansible.builtin.file:
+        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+        mode: '0770'

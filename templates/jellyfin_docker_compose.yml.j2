@@ -1,0 +1,47 @@
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin_server
+    environment:
+      JELLYFIN_PublishedServerUrl: "https://{{ jellyfin_domain }}"
+    volumes:
+      - "{{ jellyfin_stack_dir }}/jellyfin/config:/config"
+      - "{{ jellyfin_cache_volume }}:/cache"
+      - "/volume1/Movies:/movies:ro"
+      - "/volume2/Series:/series:ro"
+    ports:
+      - "8096:8096"
+    devices:
+      - "/dev/dri/renderD128:/dev/dri/renderD128"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "umask 007; exec /jellyfin/jellyfin"
+    restart: unless-stopped
+    networks:
+      - "{{ jellyfin_network }}"
+    user: "{{ jellyfin_uid }}:{{ jellyfin_gid }}"
+    group_add:
+      - "{{ arr_gid }}"
+      - "105"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: jellyfin_cloudflare_connector
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: {{ cloudflare_tunnel_token | to_json }}
+    command:
+      - tunnel
+      - run
+    networks:
+      - "{{ jellyfin_network }}"
+    user: "{{ jellyfin_uid }}:{{ jellyfin_gid }}"
+
+volumes:
+  "{{ jellyfin_cache_volume }}":
+    name: "{{ jellyfin_cache_volume }}"
+
+networks:
+  "{{ jellyfin_network }}":
+    external: true

@@ -2,6 +2,8 @@ services:
   npm:
     image: jc21/nginx-proxy-manager:latest
     container_name: npm
+    # NPM's s6 startup and privileged ports require root in this image.
+    user: "0:0"
     restart: unless-stopped
     ports:
       - "80:80"
@@ -13,38 +15,29 @@ services:
       - "{{ npm_data_dir }}:/data"
       - "{{ npm_letsencrypt_dir }}:/etc/letsencrypt"
     networks:
-      - media_bridge
-      - monitor_bridge
-      - portainer_bridge
-      - openclaw_bridge
+      - "{{ arr_network }}"
+      - "{{ transmission_network }}"
+      - "{{ uptime_network }}"
+      - "{{ speedtest_network }}"
+      - "{{ jellyfin_network }}"
       - vaultwarden_bridge
-      - tailscale_bridge
       - immich_bridge
-      - homepage_bridge
-      - kopia_bridge
-      - llm_gateway_bridge
       - netbird_bridge
 
 networks:
-  media_bridge:
+  "{{ arr_network }}":
     external: true
-  monitor_bridge:
+  "{{ transmission_network }}":
     external: true
-  portainer_bridge:
+  "{{ uptime_network }}":
     external: true
-  openclaw_bridge:
+  "{{ speedtest_network }}":
+    external: true
+  "{{ jellyfin_network }}":
     external: true
   vaultwarden_bridge:
     external: true
-  tailscale_bridge:
-    external: true
   immich_bridge:
-    external: true
-  homepage_bridge:
-    external: true
-  kopia_bridge:
-    external: true
-  llm_gateway_bridge:
     external: true
   netbird_bridge:
     external: true

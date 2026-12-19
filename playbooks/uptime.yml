@@ -6,3 +6,20 @@
       vars:
         dns_cname_host: "{{ uptime_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+
+- name: Deploy Uptime Kuma on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Create Uptime Kuma data directory
+      ansible.builtin.file:
+        path: "{{ uptime_kuma_data_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Deploy Uptime Kuma stack
+      community.docker.docker_compose_v2:
+        project_name: uptime-kuma
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/uptime_kuma_docker_compose.yml.j2') | from_yaml }}"

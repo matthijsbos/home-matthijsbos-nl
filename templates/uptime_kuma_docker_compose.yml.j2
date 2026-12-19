@@ -1,0 +1,17 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    environment:
+      - TZ=Europe/Amsterdam
+    volumes:
+      - "{{ uptime_kuma_data_dir }}:/app/data"
+    ports:
+      - "3001:3001"
+    networks:
+      - monitor_bridge
+    restart: unless-stopped
+
+networks:
+  monitor_bridge:
+    external: true

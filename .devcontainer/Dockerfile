@@ -35,8 +35,7 @@ RUN pip install --no-cache-dir --break-system-packages \
     ansible \
     ansible-lint \
     argcomplete \
-    pihole6api \
-    && ansible-galaxy collection install community.sops
+    pihole6api 
 
 # Enable autocomplete for ansible commands
 RUN activate-global-python-argcomplete

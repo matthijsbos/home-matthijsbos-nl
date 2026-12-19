@@ -9,9 +9,17 @@
         dns_cname_host: "{{ immich_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
+    - name: Ensure Immich group exists
+      ansible.builtin.group:
+        name: immich
+        gid: "{{ immich_gid }}"
+        state: present
+
     - name: Create dedicated immich user
       ansible.builtin.user:
         name: immich
+        uid: "{{ immich_uid }}"
+        group: immich
         state: present
         createhome: true
         shell: /usr/sbin/nologin
@@ -28,6 +36,27 @@
         - "{{ immich_cache_dir }}"
         - "{{ immich_photos_dir }}"
         - "{{ immich_postgress_config_dir }}"
+        - "{{ immich_postgress_config_dir }}/postgres"
+
+    - name: Create the Immich model-cache volume when absent
+      community.docker.docker_volume:
+        name: "{{ immich_model_cache_volume }}"
+        state: present
+      register: immich_model_cache_volume_creation
+
+    - name: Inspect the Immich model-cache volume
+      community.docker.docker_volume_info:
+        name: "{{ immich_model_cache_volume }}"
+      register: immich_model_cache_volume_info
+
+    - name: Initialize ownership of a newly created Immich model-cache volume
+      ansible.builtin.file:
+        path: "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
+        state: directory
+        owner: "{{ immich_uid }}"
+        group: "{{ immich_gid }}"
+        mode: '0755'
+      when: immich_model_cache_volume_creation.changed
 
     - name: Bring up the Immich stack using docker compose v2
       community.docker.docker_compose_v2:
@@ -72,3 +101,16 @@
         state: present
       delegate_to: localhost
       become: false
+
+    - name: Ensure administrator access to Immich data
+      ansible.builtin.include_role:
+        name: storage_admin_access
+      vars:
+        storage_admin_acl_paths:
+          - "{{ immich_config_dir }}"
+          - "{{ immich_cache_dir }}"
+          - "{{ immich_photos_dir }}"
+          - "{{ immich_postgress_config_dir }}"
+          - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
+        storage_admin_acl_traversal_paths:
+          - /volume3/@docker

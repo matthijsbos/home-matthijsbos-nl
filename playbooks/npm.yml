@@ -1,9 +1,29 @@
 ---
-- name: Deploy NPM on UGREEN NAS
+- name: Setup DNS records for NPM
   hosts: localhost
-  become: true
+  become: false
   roles:
     - role: dns_cname
       vars:
         dns_cname_host: "{{ npm_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+
+- name: Deploy NPM on UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Create NPM data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ npm_data_dir }}"
+        - "{{ npm_letsencrypt_dir }}"
+
+    - name: Deploy NPM stack
+      community.docker.docker_compose_v2:
+        project_name: npm
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/npm_docker_compose.yml.j2') | from_yaml }}"

@@ -1,0 +1,50 @@
+services:
+  npm:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: npm
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"
+    environment:
+      - TZ=Europe/Amsterdam
+    volumes:
+      - "{{ npm_data_dir }}:/data"
+      - "{{ npm_letsencrypt_dir }}:/etc/letsencrypt"
+    networks:
+      - media_bridge
+      - monitor_bridge
+      - portainer_bridge
+      - openclaw_bridge
+      - vaultwarden_bridge
+      - tailscale_bridge
+      - immich_bridge
+      - homepage_bridge
+      - kopia_bridge
+      - llm_gateway_bridge
+      - netbird_bridge
+
+networks:
+  media_bridge:
+    external: true
+  monitor_bridge:
+    external: true
+  portainer_bridge:
+    external: true
+  openclaw_bridge:
+    external: true
+  vaultwarden_bridge:
+    external: true
+  tailscale_bridge:
+    external: true
+  immich_bridge:
+    external: true
+  homepage_bridge:
+    external: true
+  kopia_bridge:
+    external: true
+  llm_gateway_bridge:
+    external: true
+  netbird_bridge:
+    external: true

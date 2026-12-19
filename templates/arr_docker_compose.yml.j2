@@ -1,0 +1,110 @@
+services:
+  radarr:
+    image: linuxserver/radarr:latest
+    container_name: radarr
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+    ports:
+      - "7878:7878"
+    volumes:
+      - "{{ arr_stack_dir }}/radarr/config:/config"
+      - "{{ arr_movies_dir }}:/movies"
+      - "{{ arr_download_dir }}:/data:ro"
+    networks:
+      - "{{ arr_network }}"
+      - "{{ transmission_network }}"
+    restart: unless-stopped
+
+  sonarr:
+    image: linuxserver/sonarr:latest
+    container_name: sonarr
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+    volumes:
+      - "{{ arr_stack_dir }}/sonarr/config:/config"
+      - "{{ arr_series_dir }}:/tv"
+      - "{{ arr_download_dir }}:/data:ro"
+    ports:
+      - "8989:8989"
+    networks:
+      - "{{ arr_network }}"
+      - "{{ transmission_network }}"
+    restart: unless-stopped
+
+  prowlarr:
+    image: linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+    ports:
+      - "9696:9696"
+    volumes:
+      - "{{ arr_stack_dir }}/prowlarr/config:/config"
+    networks:
+      - "{{ arr_network }}"
+    restart: unless-stopped
+
+  bazarr:
+    image: linuxserver/bazarr:latest
+    container_name: bazarr
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+    volumes:
+      - "{{ arr_stack_dir }}/bazarr/config:/config"
+      - "{{ arr_movies_dir }}:/movies"
+      - "{{ arr_series_dir }}:/tv"
+    ports:
+      - "6767:6767"
+    networks:
+      - "{{ arr_network }}"
+    restart: unless-stopped
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      TZ: Europe/Amsterdam
+    # This image requires its built-in flaresolverr UID to execute chromedriver.
+    user: "1000:1000"
+    ports:
+      - "8191:8191"
+    volumes:
+      - "{{ arr_stack_dir }}/flaresolverr/config:/config"
+    networks:
+      - "{{ arr_network }}"
+    restart: unless-stopped
+
+  profilarr:
+    image: ghcr.io/dictionarry-hub/profilarr:latest
+    container_name: profilarr
+    ports:
+      - "6868:6868"
+    volumes:
+      - "{{ arr_stack_dir }}/profilarr/config:/config"
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+      ORIGIN: "https://{{ profilarr_domain }}"
+    networks:
+      - "{{ arr_network }}"
+    restart: unless-stopped
+
+networks:
+  "{{ arr_network }}":
+    external: true
+  "{{ transmission_network }}":
+    external: true

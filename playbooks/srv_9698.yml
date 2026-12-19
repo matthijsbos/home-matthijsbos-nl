@@ -13,8 +13,63 @@
         dns_cname_host: "{{ nas_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
-    - name: Ensure matthijsbos is in the docker group
+    - name: Ensure ACL tools are installed
+      ansible.builtin.package:
+        name: acl
+        state: present
+
+    - name: Ensure the Docker group exists
+      ansible.builtin.group:
+        name: docker
+        state: present
+
+    - name: Ensure the Docker stack root exists
+      ansible.builtin.file:
+        path: "{{ docker_stack_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Grant the NAS administrator access to the Docker stack root
+      ansible.posix.acl:
+        path: "{{ docker_stack_root }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        state: present
+        recalculate_mask: mask
+
+    - name: Set the Docker stack root ACL mask
+      ansible.posix.acl:
+        path: "{{ docker_stack_root }}"
+        etype: mask
+        permissions: rwX
+        state: present
+        recalculate_mask: no_mask
+
+    - name: Set default NAS administrator access to the Docker stack root
+      ansible.posix.acl:
+        path: "{{ docker_stack_root }}"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        state: present
+        recalculate_mask: mask
+
+    - name: Set the default Docker stack root ACL mask
+      ansible.posix.acl:
+        path: "{{ docker_stack_root }}"
+        etype: mask
+        permissions: rwX
+        default: true
+        state: present
+        recalculate_mask: no_mask
+
+    - name: Ensure the NAS administrator is in the docker group
       ansible.builtin.user:
-        name: matthijsbos
+        name: "{{ storage_admin_user }}"
         groups: docker
         append: true
+        state: present

@@ -34,18 +34,19 @@
             immich_user in immich_group_members.split(',')
         fail_msg: "UGOS user '{{ immich_user }}' must use '{{ immich_group }}' as its primary group or be a member of it."
 
-    - name: Stop Immich before migrating configuration ownership
-      community.docker.docker_compose_v2:
-        project_name: "{{ immich_project_name }}"
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/immich_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Ensure Immich stack root is root-owned
       ansible.builtin.file:
         path: "{{ immich_config_dir | dirname }}"
         state: directory
         owner: root
         group: root
+
+    - name: Ensure Immich photo share root is owned by the service identity
+      ansible.builtin.file:
+        path: "{{ immich_photos_dir }}"
+        state: directory
+        owner: "{{ immich_user }}"
+        group: "{{ immich_group }}"
 
     - name: Construct precise infrastructure directory trees on volume3
       ansible.builtin.file:
@@ -71,20 +72,8 @@
         name: "{{ immich_model_cache_volume }}"
       register: immich_model_cache_volume_info
 
-    - name: Initialize the new model-cache volume before migrating ownership
+    - name: Initialize new model-cache volume ownership
       ansible.builtin.meta: flush_handlers
-
-    - name: Transfer existing Immich data ownership to the UGOS identity
-      ansible.builtin.file:
-        path: "{{ item }}"
-        owner: "{{ immich_user }}"
-        group: "{{ immich_group }}"
-        recurse: true
-      loop:
-        - "{{ immich_config_dir }}"
-        - "{{ immich_cache_dir }}"
-        - "{{ immich_postgress_config_dir }}"
-        - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
 
     - name: Bring up the Immich stack using docker compose v2
       community.docker.docker_compose_v2:

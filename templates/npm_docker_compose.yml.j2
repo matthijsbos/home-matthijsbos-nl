@@ -22,9 +22,9 @@ services:
       - "{{ uptime_network }}"
       - "{{ speedtest_network }}"
       - "{{ jellyfin_network }}"
-      - vaultwarden_bridge
-      - immich_bridge
-      - netbird_bridge
+      - "{{ vaultwarden_network }}"
+      - "{{ immich_network }}"
+      - "{{ netbird_network }}"
 
 networks:
   "{{ arr_network }}":
@@ -37,9 +37,9 @@ networks:
     external: true
   "{{ jellyfin_network }}":
     external: true
-  vaultwarden_bridge:
+  "{{ vaultwarden_network }}":
     external: true
-  immich_bridge:
+  "{{ immich_network }}":
     external: true
-  netbird_bridge:
+  "{{ netbird_network }}":
     external: true

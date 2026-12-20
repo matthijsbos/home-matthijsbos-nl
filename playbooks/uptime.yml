@@ -36,12 +36,6 @@
             uptime_kuma_user in uptime_kuma_group_members.split(',')
         fail_msg: "UGOS user '{{ uptime_kuma_user }}' must use '{{ uptime_kuma_group }}' as its primary group or be a member of it."
 
-    - name: Stop Uptime Kuma before migrating data ownership
-      community.docker.docker_compose_v2:
-        project_name: uptime-kuma
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/uptime_kuma_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Ensure Uptime Kuma bridge network exists
       community.docker.docker_network:
         name: "{{ uptime_network }}"
@@ -56,13 +50,6 @@
         owner: "{{ uptime_kuma_user }}"
         group: "{{ uptime_kuma_group }}"
         mode: '0755'
-
-    - name: Transfer existing Uptime Kuma data ownership
-      ansible.builtin.file:
-        path: "{{ uptime_kuma_data_dir }}"
-        owner: "{{ uptime_kuma_user }}"
-        group: "{{ uptime_kuma_group }}"
-        recurse: true
 
     - name: Deploy Uptime Kuma stack
       community.docker.docker_compose_v2:

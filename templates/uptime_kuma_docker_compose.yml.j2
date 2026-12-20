@@ -1,10 +1,10 @@
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:2-rootless
+    image: "louislam/uptime-kuma:{{ uptime_kuma_image_version }}"
     container_name: uptime-kuma
     user: "{{ uptime_kuma_uid }}:{{ uptime_kuma_gid }}"
     environment:
-      - TZ=Europe/Amsterdam
+      TZ: Europe/Amsterdam
     volumes:
       - "{{ uptime_kuma_data_dir }}:/app/data"
     ports:

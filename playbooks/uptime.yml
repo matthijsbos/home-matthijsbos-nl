@@ -53,5 +53,5 @@
       ansible.builtin.include_role:
         name: storage_admin_access
       vars:
-        storage_admin_acl_paths:
+        storage_admin_access_paths:
           - "{{ uptime_kuma_data_dir }}"

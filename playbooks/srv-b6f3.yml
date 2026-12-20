@@ -7,7 +7,7 @@
       vars:
         dns_a_host: "{{ srv_b6f3_domain }}"
         dns_a_lan_ip: "{{ srv_b6f3_lan_ip }}"
-        dns_a_netbird_ip: "{{ srv_b6f3_netbird_ip }}"        
+        dns_a_netbird_ip: "{{ srv_b6f3_netbird_ip }}"
   tasks:
 
 - name: Configure srv-b6f3
@@ -76,6 +76,7 @@
       ansible.builtin.command:
         cmd: "fallocate -l {{ srv_b6f3_swap_size_mb }}M {{ srv_b6f3_mount_point }}/swapfile"
       when: not swap_stat.stat.exists
+      changed_when: true
 
     - name: Set secure permissions on swapfile
       ansible.builtin.file:
@@ -88,6 +89,7 @@
       ansible.builtin.command:
         cmd: "mkswap {{ srv_b6f3_mount_point }}/swapfile"
       when: not swap_stat.stat.exists
+      changed_when: true
 
     - name: Enable swap in fstab
       ansible.posix.mount:

@@ -33,3 +33,38 @@
         that:
           - docker_stack_root_info.stat.isdir | default(false)
         fail_msg: Create the Docker shared folder in UGREENOS before deploying stacks.
+
+    - name: Secure the NGINX log directory
+      ansible.builtin.file:
+        path: /var/log/nginx
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure NGINX log rotation
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/nginx
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          /var/log/nginx/*.log {
+                  daily
+                  missingok
+                  rotate 14
+                  compress
+                  delaycompress
+                  notifempty
+                  su root admin
+                  create 0640 root admin
+                  sharedscripts
+                  prerotate
+                          if [ -d /etc/logrotate.d/httpd-prerotate ]; then \
+                                  run-parts /etc/logrotate.d/httpd-prerotate; \
+                          fi \
+                  endscript
+                  postrotate
+                          invoke-rc.d nginx rotate >/dev/null 2>&1
+                  endscript
+          }

@@ -31,6 +31,36 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Resolve Arr user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ arr_user }}"
+
+    - name: Resolve Arr group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ arr_group }}"
+
+    - name: Set Arr runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        arr_uid: "{{ ansible_facts.getent_passwd[arr_user][1] | int }}"
+        arr_gid: "{{ ansible_facts.getent_group[arr_group][1] | int }}"
+        arr_primary_gid: "{{ ansible_facts.getent_passwd[arr_user][2] | int }}"
+
+    - name: Require Arr user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            arr_primary_gid == arr_gid or
+            arr_user in (ansible_facts.getent_group[arr_group][2] | default('')).split(',')
+        fail_msg: "UGOS user '{{ arr_user }}' must use '{{ arr_group }}' as its primary group or be a member of it."
+
+    - name: Stop Arr before migrating configuration ownership
+      community.docker.docker_compose_v2:
+        project_name: arr
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/arr_docker_compose.yml.j2') | from_yaml }}"
+
     - name: Ensure Arr and Transmission bridge networks exist
       community.docker.docker_network:
         name: "{{ item }}"
@@ -40,23 +70,6 @@
       loop:
         - "{{ arr_network }}"
         - "{{ transmission_network }}"
-
-    - name: Ensure Arr group exists
-      ansible.builtin.group:
-        name: "{{ arr_group }}"
-        gid: "{{ arr_gid }}"
-        state: present
-
-    - name: Ensure Arr service user exists
-      ansible.builtin.user:
-        name: "{{ arr_user }}"
-        uid: "{{ arr_uid }}"
-        group: "{{ arr_group }}"
-        system: true
-        create_home: false
-        home: /nonexistent
-        shell: /usr/sbin/nologin
-        state: present
 
     - name: Ensure Arr stack and container directories exist
       ansible.builtin.file:
@@ -88,6 +101,19 @@
         - bazarr
         - profilarr
 
+    - name: Transfer existing Arr config ownership to the UGOS service identity
+      ansible.builtin.file:
+        path: "{{ arr_stack_dir }}/{{ item }}/config"
+        owner: "{{ arr_user }}"
+        group: "{{ arr_group }}"
+        recurse: true
+      loop:
+        - radarr
+        - sonarr
+        - prowlarr
+        - bazarr
+        - profilarr
+
     - name: Ensure FlareSolverr config directory permissions
       ansible.builtin.file:
         path: "{{ arr_stack_dir }}/flaresolverr/config"
@@ -96,31 +122,6 @@
         group: "1000"
         mode: '0700'
 
-    - name: Grant the NAS administrator full access to Arr data
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ arr_stack_dir }}"
-
-    - name: Set default NAS administrator access to Arr data
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ arr_stack_dir }}"
-
     - name: Deploy Arr stack
       community.docker.docker_compose_v2:
         project_name: arr
@@ -128,112 +129,21 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/arr_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Require Arr containers to list and write to media shares
+    - name: Require Arr containers to read downloads and write to media shares
       ansible.builtin.shell:
         cmd: |
           set -eu
           docker exec --user "{{ arr_uid }}:{{ arr_gid }}" radarr sh -ec '
             ls -A /movies >/dev/null
+            ls -A /data >/dev/null
             temporary_file=$(mktemp /movies/.ansible-arr-access.XXXXXX)
             rm -f "$temporary_file"
           '
           docker exec --user "{{ arr_uid }}:{{ arr_gid }}" sonarr sh -ec '
             ls -A /tv >/dev/null
+            ls -A /data >/dev/null
             temporary_file=$(mktemp /tv/.ansible-arr-access.XXXXXX)
             rm -f "$temporary_file"
           '
         executable: /bin/sh
       changed_when: false
-
-    - name: Stop Arr before normalizing files created during startup
-      community.docker.docker_compose_v2:
-        project_name: arr
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/arr_docker_compose.yml.j2') | from_yaml }}"
-
-    - name: Ensure Arr config contents are accessible to the NAS administrator
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          changed=false
-          for root in \
-            "{{ arr_stack_dir }}/radarr/config" \
-            "{{ arr_stack_dir }}/sonarr/config" \
-            "{{ arr_stack_dir }}/prowlarr/config" \
-            "{{ arr_stack_dir }}/bazarr/config" \
-            "{{ arr_stack_dir }}/profilarr/config"; do
-            missing_directory_bits=$(find "$root" -xdev -type d ! -perm -2070 -print -quit)
-            if [ -n "$missing_directory_bits" ]; then
-              find "$root" -xdev -type d -exec chmod g+rwx,g+s {} +
-              changed=true
-            fi
-            missing_file_bits=$(find "$root" -xdev -type f ! -perm -0060 -print -quit)
-            if [ -n "$missing_file_bits" ]; then
-              find "$root" -xdev -type f -exec chmod g+rw {} +
-              changed=true
-            fi
-          done
-          if [ "$changed" = true ]; then echo updated; fi
-        executable: /bin/sh
-      register: arr_config_modes
-      changed_when: "'updated' in arr_config_modes.stdout"
-
-    - name: Restore full NAS administrator access to Arr config trees
-      ansible.posix.acl:
-        path: "{{ arr_stack_dir }}/{{ item }}/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - radarr
-        - sonarr
-        - prowlarr
-        - bazarr
-        - profilarr
-
-    - name: Restore default NAS administrator access throughout Arr config trees
-      ansible.posix.acl:
-        path: "{{ arr_stack_dir }}/{{ item }}/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - radarr
-        - sonarr
-        - prowlarr
-        - bazarr
-        - profilarr
-
-    - name: Start Arr after permission normalization
-      community.docker.docker_compose_v2:
-        project_name: arr
-        state: present
-        definition: "{{ lookup('ansible.builtin.template', '../templates/arr_docker_compose.yml.j2') | from_yaml }}"
-
-    - name: Ensure Arr config root directories remain writable by the administrator
-      ansible.builtin.file:
-        path: "{{ arr_stack_dir }}/{{ item }}/config"
-        state: directory
-        owner: "{{ arr_user }}"
-        group: "{{ arr_group }}"
-        mode: '0770'
-      loop:
-        - radarr
-        - sonarr
-        - prowlarr
-        - bazarr
-        - profilarr
-
-    - name: Ensure administrator access to the Arr stack
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ arr_stack_dir }}"

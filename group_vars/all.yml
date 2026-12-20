@@ -3,15 +3,13 @@
 
 ---
 arr_download_dir: "/volume3/Download"
-arr_gid: 2002
-arr_group: "arr"
+arr_group: "docker_arr"
 storage_admin_user: "matthijsbos"
 arr_movies_dir: "/volume1/Movies"
 arr_network: "arr_bridge"
 arr_series_dir: "/volume2/Series"
 arr_stack_dir: "/volume3/Docker/arr"
-arr_uid: 2002
-arr_user: "arr"
+arr_user: "docker_arr"
 bazarr_domain: "bazarr.home.matthijsbos.nl"
 bazarr_image_version: "1.6.3"
 cloudflared_image_version: "2026.12.2"

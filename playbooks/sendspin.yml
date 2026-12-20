@@ -85,22 +85,4 @@
     - name: Deploy Sendspin Bluetooth Bridge Stack
       community.docker.docker_compose_v2:
         project_name: sendspin-bridge
-        definition:
-          version: '3.8'
-          services:
-            sendspin-bridge:
-              image: ghcr.io/trudenboy/sendspin-bt-bridge:latest
-              container_name: sendspin-bt-bridge
-              restart: unless-stopped
-              network_mode: host
-              privileged: true
-              environment:
-                - TZ=Europe/Amsterdam
-                - AUDIO_UID=1000
-              volumes:
-                # Core Bluetooth communication
-                - /var/run/dbus:/var/run/dbus:ro
-                - /dev/bus/usb:/dev/bus/usb:ro
-                # Native mapping to user-space runtime pulse sockets
-                - /run/user/1000:/run/user/1000:ro
-                - /run/user/1000/pulse:/run/user/1000/pulse:ro
+        definition: "{{ lookup('ansible.builtin.template', '../templates/sendspin_docker_compose.yml.j2') | from_yaml }}"

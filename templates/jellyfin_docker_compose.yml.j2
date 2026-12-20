@@ -1,6 +1,6 @@
 services:
   jellyfin:
-    image: jellyfin/jellyfin:latest
+    image: "jellyfin/jellyfin:{{ jellyfin_image_version }}"
     container_name: jellyfin_server
     environment:
       JELLYFIN_PublishedServerUrl: "https://{{ jellyfin_domain }}"
@@ -26,7 +26,7 @@ services:
       - "105"
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: "cloudflare/cloudflared:{{ cloudflared_image_version }}"
     container_name: jellyfin_cloudflare_connector
     restart: unless-stopped
     environment:

@@ -45,21 +45,15 @@
       community.docker.docker_volume:
         name: "{{ jellyfin_cache_volume }}"
         state: present
-      register: jellyfin_cache_volume_creation
+      notify: Initialize Jellyfin cache volume ownership
 
     - name: Inspect the Jellyfin cache volume
       community.docker.docker_volume_info:
         name: "{{ jellyfin_cache_volume }}"
       register: jellyfin_cache_volume_info
 
-    - name: Initialize ownership of a newly created Jellyfin cache volume
-      ansible.builtin.file:
-        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
-        state: directory
-        owner: "{{ jellyfin_user }}"
-        group: "{{ jellyfin_group }}"
-        mode: '0770'
-      when: jellyfin_cache_volume_creation.changed
+    - name: Initialize the new cache volume before configuring Jellyfin ACLs
+      ansible.builtin.meta: flush_handlers
 
     - name: Grant the NAS administrator full access to the Jellyfin cache
       ansible.posix.acl:
@@ -93,14 +87,7 @@
         - "{{ jellyfin_stack_dir }}"
         - "{{ jellyfin_stack_dir }}/jellyfin"
 
-    - name: Ensure Jellyfin configuration is owned by its service user
-      ansible.builtin.file:
-        path: "{{ jellyfin_stack_dir }}/jellyfin/config"
-        state: directory
-        owner: "{{ jellyfin_user }}"
-        group: "{{ jellyfin_group }}"
-
-    - name: Set Jellyfin configuration directory permissions
+    - name: Ensure Jellyfin configuration ownership and permissions
       ansible.builtin.file:
         path: "{{ jellyfin_stack_dir }}/jellyfin/config"
         state: directory
@@ -147,21 +134,6 @@
         project_name: jellyfin
         state: stopped
         definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
-
-    - name: Normalize administrator ACLs throughout Jellyfin config and cache data
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          for root in \
-            "{{ jellyfin_stack_dir }}/jellyfin/config" \
-            "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"; do
-            [ -d "$root" ] || continue
-            find "$root" -xdev -type d -exec setfacl -m \
-              "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
-            find "$root" -xdev -type f -exec setfacl -m \
-              "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
-          done
-        executable: /bin/sh
 
     - name: Restore full NAS administrator access to Jellyfin config and cache trees
       ansible.posix.acl:
@@ -221,6 +193,15 @@
         mode: '0770'
 
     - name: Ensure Jellyfin cache root remains writable by the administrator
+      ansible.builtin.file:
+        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
+        state: directory
+        owner: "{{ jellyfin_user }}"
+        group: "{{ jellyfin_group }}"
+        mode: '0770'
+
+  handlers:
+    - name: Initialize Jellyfin cache volume ownership
       ansible.builtin.file:
         path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
         state: directory

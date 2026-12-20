@@ -1,7 +1,7 @@
 name: vaultwarden
 services:
   "{{ vaultwarden_server_hostname }}":
-    image: "{{ vaultwarden_server_image }}"
+    image: "vaultwarden/server:{{ vaultwarden_image_version }}"
     container_name: "{{ vaultwarden_server_hostname }}"
     user: "{{ vaultwarden_uid }}:{{ vaultwarden_gid }}"
     restart: unless-stopped
@@ -10,7 +10,7 @@ services:
     volumes:
       - "{{ vaultwarden_server_dir }}:/data/"
     ports:
-      - 8000:80
+      - "8000:80"
     networks:
       - "{{ vaultwarden_network }}"
 

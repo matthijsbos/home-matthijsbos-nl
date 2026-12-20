@@ -43,7 +43,7 @@
       ansible.builtin.include_role:
         name: storage_admin_access
       vars:
-        storage_admin_acl_paths:
+        storage_admin_access_paths:
           - "{{ vaultwarden_server_dir }}"
 
     - name: Fetch NPM API token

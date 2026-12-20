@@ -49,14 +49,3 @@
         npm_proxy_domain: "{{ kopia_domain }}"
         npm_proxy_forward_host: "{{ kopia_server_hostname }}"
         npm_proxy_forward_port: "{{ kopia_server_port }}"
-
-    - name: Ensure administrator access to Kopia data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ kopia_config_dir }}"
-          - "{{ kopia_cache_dir }}"
-          - "{{ kopia_logs_dir }}"
-          - "{{ kopia_repository_dir }}"
-          - "{{ rclone_config_dir }}"

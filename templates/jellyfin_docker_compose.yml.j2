@@ -22,7 +22,8 @@ services:
       - "{{ jellyfin_network }}"
     user: "{{ jellyfin_uid }}:{{ jellyfin_gid }}"
     group_add:
-      - "{{ arr_gid }}"
+      - "{{ movies_reader_gid }}"
+      - "{{ series_reader_gid }}"
       - "105"
 
   cloudflared:

@@ -51,6 +51,8 @@ jellyfin_url: "https://jellyfin.matthijsbos.nl"
 jellyfin_user: "jellyfin"
 klipper_image_version: "v0.14.0"
 kopia_cache_dir: "/volume3/kopia/kopia_server/cache"
+movies_reader_gid: 1004
+series_reader_gid: 1006
 kopia_certificate_domain: "*.home.matthijsbos.nl"
 kopia_config_dir: "/volume3/kopia/kopia_server/config"
 kopia_domain: "kopia.home.matthijsbos.nl"

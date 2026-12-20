@@ -37,20 +37,6 @@
         - "{{ immich_postgress_config_dir }}"
         - "{{ immich_postgress_config_dir }}/postgres"
 
-    - name: Require UGREENOS-granted Immich access to the photo share
-      ansible.builtin.shell:
-        cmd: |
-          if [ -r {{ immich_photos_dir | quote }} ] &&
-             [ -w {{ immich_photos_dir | quote }} ] &&
-             [ -x {{ immich_photos_dir | quote }} ]; then
-            exit 0
-          fi
-          echo "UGREENOS must grant Immich read/write/traverse access to {{ immich_photos_dir }}" >&2
-          exit 1
-        executable: /bin/sh
-      become_user: immich
-      changed_when: false
-
     - name: Create the Immich model-cache volume when absent
       community.docker.docker_volume:
         name: "{{ immich_model_cache_volume }}"
@@ -77,6 +63,17 @@
         state: present
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/immich_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Require Immich container to list and write to the photo share
+      ansible.builtin.shell:
+        cmd: |
+          docker exec immich_server sh -ec '
+            ls -A /usr/src/app/upload >/dev/null
+            temporary_file=$(mktemp /usr/src/app/upload/.ansible-immich-access.XXXXXX)
+            rm -f "$temporary_file"
+          '
+        executable: /bin/sh
+      changed_when: false
 
     - name: Fetch NPM API token
       nils_ost.proxymanager.token:

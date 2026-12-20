@@ -74,20 +74,7 @@
         - "{{ arr_stack_dir }}/flaresolverr"
         - "{{ arr_stack_dir }}/profilarr"
 
-    - name: Ensure Arr config directories are owned by the service user
-      ansible.builtin.file:
-        path: "{{ arr_stack_dir }}/{{ item }}/config"
-        state: directory
-        owner: "{{ arr_user }}"
-        group: "{{ arr_group }}"
-      loop:
-        - radarr
-        - sonarr
-        - prowlarr
-        - bazarr
-        - profilarr
-
-    - name: Set Arr config directory permissions
+    - name: Ensure Arr config directories have service ownership and permissions
       ansible.builtin.file:
         path: "{{ arr_stack_dir }}/{{ item }}/config"
         state: directory
@@ -107,6 +94,7 @@
         state: directory
         owner: "1000"
         group: "1000"
+        mode: '0700'
 
     - name: Grant the NAS administrator full access to Arr data
       ansible.posix.acl:
@@ -247,5 +235,5 @@
       ansible.builtin.include_role:
         name: storage_admin_access
       vars:
-        storage_admin_acl_paths:
+        storage_admin_access_paths:
           - "{{ arr_stack_dir }}"

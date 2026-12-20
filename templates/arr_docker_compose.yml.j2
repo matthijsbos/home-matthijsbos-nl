@@ -1,6 +1,6 @@
 services:
   radarr:
-    image: linuxserver/radarr:latest
+    image: "linuxserver/radarr:{{ radarr_image_version }}"
     container_name: radarr
     environment:
       TZ: Europe/Amsterdam
@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
 
   sonarr:
-    image: linuxserver/sonarr:latest
+    image: "linuxserver/sonarr:{{ sonarr_image_version }}"
     container_name: sonarr
     environment:
       TZ: Europe/Amsterdam
@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
 
   prowlarr:
-    image: linuxserver/prowlarr:latest
+    image: "linuxserver/prowlarr:{{ prowlarr_image_version }}"
     container_name: prowlarr
     environment:
       TZ: Europe/Amsterdam
@@ -54,7 +54,7 @@ services:
     restart: unless-stopped
 
   bazarr:
-    image: linuxserver/bazarr:latest
+    image: "linuxserver/bazarr:{{ bazarr_image_version }}"
     container_name: bazarr
     environment:
       TZ: Europe/Amsterdam
@@ -72,7 +72,7 @@ services:
     restart: unless-stopped
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+    image: "ghcr.io/flaresolverr/flaresolverr:{{ flaresolverr_image_version }}"
     container_name: flaresolverr
     environment:
       TZ: Europe/Amsterdam
@@ -87,7 +87,7 @@ services:
     restart: unless-stopped
 
   profilarr:
-    image: ghcr.io/dictionarry-hub/profilarr:latest
+    image: "ghcr.io/dictionarry-hub/profilarr:{{ profilarr_image_version }}"
     container_name: profilarr
     ports:
       - "6868:6868"

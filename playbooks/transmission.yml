@@ -62,13 +62,6 @@
         - "{{ transmission_stack_dir }}/transmission-openvpn"
         - "{{ transmission_stack_dir }}/transmission-trackers"
 
-    - name: Ensure Transmission config is owned by the service user
-      ansible.builtin.file:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        state: directory
-        owner: "{{ transmission_user }}"
-        group: "{{ transmission_group }}"
-
     - name: Ensure Transmission config directory permissions
       ansible.builtin.file:
         path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
@@ -128,17 +121,6 @@
         state: stopped
         definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Normalize administrator ACLs throughout Transmission stack data
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          root="{{ transmission_stack_dir }}"
-          find "$root" -xdev -type d -exec setfacl -m \
-            "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
-          find "$root" -xdev -type f -exec setfacl -m \
-            "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
-        executable: /bin/sh
-
     - name: Restore full NAS administrator access to Transmission configuration
       ansible.posix.acl:
         path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
@@ -174,20 +156,23 @@
         group: "{{ transmission_group }}"
         mode: '0770'
 
-    - name: Restore administrator write access to the generated OpenVPN credentials file
-      ansible.builtin.command:
-        cmd: >-
-          setfacl -m
-          u:{{ storage_admin_user }}:rw-,m::rw-
-          {{ transmission_stack_dir }}/transmission-openvpn/config/openvpn-credentials.txt
+    - name: Restore administrator access to Transmission files created during startup
+      ansible.posix.acl:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        recursive: true
+        state: present
+        recalculate_mask: mask
 
-    - name: Restore administrator ACLs on Transmission files created during startup
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          root="{{ transmission_stack_dir }}/transmission-openvpn/config"
-          find "$root" -ignore_readdir_race -xdev -type d -exec setfacl -m \
-            "u:{{ storage_admin_user }}:rwx,m::rwx,d:u:{{ storage_admin_user }}:rwx,d:m::rwx" {} +
-          find "$root" -ignore_readdir_race -xdev -type f -exec setfacl -m \
-            "u:{{ storage_admin_user }}:rw-,m::rw-" {} +
-        executable: /bin/sh
+    - name: Restore default administrator access to Transmission directories created during startup
+      ansible.posix.acl:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        entity: "{{ storage_admin_user }}"
+        etype: user
+        permissions: rwX
+        default: true
+        recursive: true
+        state: present
+        recalculate_mask: mask

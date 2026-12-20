@@ -1,6 +1,6 @@
 services:
   transmission-openvpn:
-    image: haugene/transmission-openvpn
+    image: "haugene/transmission-openvpn:{{ transmission_openvpn_image_version }}"
     container_name: transmission
     cap_add:
       - NET_ADMIN
@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   transmission-trackers:
-    image: telnetdoogie/transmission-trackers:latest
+    image: "telnetdoogie/transmission-trackers:{{ transmission_trackers_image_version }}"
     container_name: transmission-trackers
     user: "{{ transmission_uid }}:{{ transmission_gid }}"
     depends_on:

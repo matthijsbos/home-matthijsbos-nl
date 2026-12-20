@@ -16,6 +16,7 @@ services:
     networks:
       - "{{ arr_network }}"
       - "{{ transmission_network }}"
+      - "{{ jellyfin_network }}"
     restart: unless-stopped
 
   sonarr:
@@ -35,6 +36,7 @@ services:
     networks:
       - "{{ arr_network }}"
       - "{{ transmission_network }}"
+      - "{{ jellyfin_network }}"
     restart: unless-stopped
 
   prowlarr:
@@ -117,4 +119,6 @@ networks:
     name: "{{ arr_network }}"
     driver: bridge
   "{{ transmission_network }}":
+    external: true
+  "{{ jellyfin_network }}":
     external: true

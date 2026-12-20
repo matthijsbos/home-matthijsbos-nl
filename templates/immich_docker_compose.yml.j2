@@ -2,7 +2,7 @@ name: immich
 services:
   "{{ immich_server_hostname }}":
     container_name: "{{ immich_server_hostname }}"
-    image: ghcr.io/immich-app/immich-server:{{ immich_version }}
+    image: "ghcr.io/immich-app/immich-server:{{ immich_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
     volumes:
       - "{{ immich_photos_dir }}:/usr/src/app/upload"
@@ -29,7 +29,7 @@ services:
 
   immich-machine-learning:
     container_name: immich_machine_learning
-    image: ghcr.io/immich-app/immich-machine-learning:{{ immich_version }}
+    image: "ghcr.io/immich-app/immich-machine-learning:{{ immich_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
     volumes:
       - "{{ immich_model_cache_volume }}:/cache"
@@ -43,7 +43,7 @@ services:
 
   redis:
     container_name: immich_redis
-    image: docker.io/redis:7-alpine
+    image: "docker.io/redis:{{ immich_redis_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
     tmpfs:
       - "/data:rw,uid={{ immich_uid }},gid={{ immich_gid }}"
@@ -53,7 +53,7 @@ services:
 
   database:
     container_name: immich_postgres
-    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    image: "ghcr.io/immich-app/postgres:{{ immich_postgres_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
     environment:
       POSTGRES_DB: "{{ immich_db_database }}"

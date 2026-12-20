@@ -30,7 +30,7 @@
         state: directory
         owner: "immich"
         group: "immich"
-        mode: '0755'
+        mode: "0755"
       loop:
         - "{{ immich_config_dir }}"
         - "{{ immich_cache_dir }}"
@@ -41,21 +41,15 @@
       community.docker.docker_volume:
         name: "{{ immich_model_cache_volume }}"
         state: present
-      register: immich_model_cache_volume_creation
+      notify: Initialize Immich model-cache volume ownership
 
     - name: Inspect the Immich model-cache volume
       community.docker.docker_volume_info:
         name: "{{ immich_model_cache_volume }}"
       register: immich_model_cache_volume_info
 
-    - name: Initialize ownership of a newly created Immich model-cache volume
-      ansible.builtin.file:
-        path: "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
-        state: directory
-        owner: "{{ immich_uid }}"
-        group: "{{ immich_gid }}"
-        mode: '0755'
-      when: immich_model_cache_volume_creation.changed
+    - name: Initialize the new model-cache volume before deploying Immich
+      ansible.builtin.meta: flush_handlers
 
     - name: Bring up the Immich stack using docker compose v2
       community.docker.docker_compose_v2:
@@ -91,7 +85,7 @@
         url: "{{ npm_auth.url }}"
         token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
         domain_name: "{{ immich_certificate_domain }}"
-        provider: 'other'
+        provider: "other"
         state: present
       delegate_to: localhost
       become: false
@@ -116,10 +110,19 @@
       ansible.builtin.include_role:
         name: storage_admin_access
       vars:
-        storage_admin_acl_paths:
+        storage_admin_access_paths:
           - "{{ immich_config_dir }}"
           - "{{ immich_cache_dir }}"
           - "{{ immich_postgress_config_dir }}"
           - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
-        storage_admin_acl_traversal_paths:
+        storage_admin_access_traversal_paths:
           - /volume3/@docker
+
+  handlers:
+    - name: Initialize Immich model-cache volume ownership
+      ansible.builtin.file:
+        path: "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
+        state: directory
+        owner: "{{ immich_uid }}"
+        group: "{{ immich_gid }}"
+        mode: "0755"

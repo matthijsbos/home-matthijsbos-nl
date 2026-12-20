@@ -12,6 +12,37 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Resolve NPM service user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ npm_service_user }}"
+
+    - name: Resolve NPM service group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ npm_service_group }}"
+
+    - name: Set NPM service IDs from UGOS names
+      ansible.builtin.set_fact:
+        npm_service_uid: "{{ ansible_facts.getent_passwd[npm_service_user][1] | int }}"
+        npm_service_gid: "{{ ansible_facts.getent_group[npm_service_group][1] | int }}"
+        npm_service_primary_gid: "{{ ansible_facts.getent_passwd[npm_service_user][2] | int }}"
+        npm_service_group_members: "{{ ansible_facts.getent_group[npm_service_group][2] | default('') }}"
+
+    - name: Require NPM service user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            npm_service_primary_gid == npm_service_gid or
+            npm_service_user in npm_service_group_members.split(',')
+        fail_msg: "UGOS user '{{ npm_service_user }}' must use '{{ npm_service_group }}' as its primary group or be a member of it."
+
+    - name: Stop NPM before migrating data ownership
+      community.docker.docker_compose_v2:
+        project_name: npm
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/npm_docker_compose.yml.j2') | from_yaml }}"
+
     - name: Ensure NPM service bridge networks exist
       community.docker.docker_network:
         name: "{{ item }}"
@@ -29,7 +60,19 @@
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
+        owner: "{{ npm_service_user }}"
+        group: "{{ npm_service_group }}"
         mode: '0755'
+      loop:
+        - "{{ npm_data_dir }}"
+        - "{{ npm_letsencrypt_dir }}"
+
+    - name: Transfer existing NPM data ownership
+      ansible.builtin.file:
+        path: "{{ item }}"
+        owner: "{{ npm_service_user }}"
+        group: "{{ npm_service_group }}"
+        recurse: true
       loop:
         - "{{ npm_data_dir }}"
         - "{{ npm_letsencrypt_dir }}"
@@ -41,10 +84,14 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/npm_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure administrator access to NPM data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ npm_data_dir }}"
-          - "{{ npm_letsencrypt_dir }}"
+    - name: Require NPM services to write to persistent data
+      ansible.builtin.shell:
+        cmd: |
+          docker exec --user "{{ npm_service_uid }}:{{ npm_service_gid }}" npm sh -ec '
+            for path in /data /etc/letsencrypt; do
+              temporary_file=$(mktemp "$path/.ansible-npm-access.XXXXXX")
+              rm -f "$temporary_file"
+            done
+          '
+        executable: /bin/sh
+      changed_when: false

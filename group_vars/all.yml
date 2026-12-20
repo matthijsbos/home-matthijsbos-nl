@@ -78,6 +78,8 @@ netbird_user: netbird
 npm_data_dir: "/volume3/Docker/npm/npm/data"
 npm_domain: "npm.home.matthijsbos.nl"
 npm_image_version: "2.17.1"
+npm_service_group: docker_npm
+npm_service_user: docker_npm
 npm_letsencrypt_dir: "/volume3/Docker/npm/npm/letsencrypt"
 ollama_image_version: "0.40.25"
 pihole_url: "http://192.168.86.2:8089/"

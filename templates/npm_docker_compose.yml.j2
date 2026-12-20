@@ -2,7 +2,7 @@ services:
   npm:
     image: "jc21/nginx-proxy-manager:{{ npm_image_version }}"
     container_name: npm
-    # NPM's s6 startup and privileged ports require root in this image.
+    # The image requires root for s6 initialization; PUID/PGID drop NPM services to the UGOS identity.
     user: "0:0"
     restart: unless-stopped
     ports:
@@ -11,6 +11,8 @@ services:
       - "81:81"
     environment:
       TZ: Europe/Amsterdam
+      PUID: "{{ npm_service_uid }}"
+      PGID: "{{ npm_service_gid }}"
     volumes:
       - "{{ npm_data_dir }}:/data"
       - "{{ npm_letsencrypt_dir }}:/etc/letsencrypt"

@@ -108,67 +108,17 @@
         owner: "1000"
         group: "1000"
 
-    - name: Ensure media root directories are group-writable and setgid
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: directory
-        owner: "{{ arr_user }}"
-        group: "{{ arr_group }}"
-        mode: '2770'
-      loop:
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
-
-    - name: Grant Arr write access to media directories
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ arr_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
-
-    - name: Set default Arr write access on media directories
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ arr_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
-
-    - name: Grant Jellyfin read-only access to media directories
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ arr_group }}"
-        etype: group
-        permissions: r-X
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
-
-    - name: Set default Jellyfin read-only access on media directories
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ arr_group }}"
-        etype: group
-        permissions: r-X
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
+    - name: Require UGREENOS-granted Arr access to media shares
+      ansible.builtin.shell:
+        cmd: |
+          if [ -r {{ item | quote }} ] && [ -w {{ item | quote }} ] && [ -x {{ item | quote }} ]; then
+            exit 0
+          fi
+          echo "UGREENOS must grant Arr read/write/traverse access to {{ item }}" >&2
+          exit 1
+        executable: /bin/sh
+      become_user: "{{ arr_user }}"
+      changed_when: false
       loop:
         - "{{ arr_movies_dir }}"
         - "{{ arr_series_dir }}"
@@ -184,8 +134,6 @@
         recalculate_mask: mask
       loop:
         - "{{ arr_stack_dir }}"
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
 
     - name: Set default NAS administrator access to Arr data
       ansible.posix.acl:
@@ -199,8 +147,6 @@
         recalculate_mask: mask
       loop:
         - "{{ arr_stack_dir }}"
-        - "{{ arr_movies_dir }}"
-        - "{{ arr_series_dir }}"
 
     - name: Deploy Arr stack
       community.docker.docker_compose_v2:

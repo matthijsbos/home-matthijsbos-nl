@@ -1,0 +1,18 @@
+acme:
+  email_account: {{ kopia_certificate_email | to_json }}
+  certs_permissions:
+    files_mode: 0640
+    dirs_mode: 0750
+    group: {{ kopia_gid }}
+profiles:
+  - name: cloudflare
+    provider: cloudflare
+    provider_options:
+      auth_token: {{ kopia_cloudflare_dns_api_token | to_json }}
+certificates:
+  - name: kopia
+    domains:
+      - {{ kopia_certificate_domain | to_json }}
+    profile: cloudflare
+    key_type: ecdsa
+    deploy_hook: touch /etc/dnsrobocert/reload

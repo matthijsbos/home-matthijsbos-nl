@@ -2,48 +2,84 @@ name: "{{ kopia_project_name }}"
 services:
   "{{ kopia_server_hostname }}":
     container_name: "{{ kopia_server_hostname }}"
+    hostname: "{{ kopia_server_hostname }}"
     image: "kopia/kopia:{{ kopia_image_version }}"
     user: "{{ kopia_uid }}:{{ kopia_gid }}"
     restart: unless-stopped
+    depends_on:
+      dnsrobocert:
+        condition: service_started
     ports:
-      - "{{ kopia_server_port }}:{{ kopia_server_port }}"
+      - "{{ srv_b6f3_lan_ip }}:{{ kopia_server_port }}:{{ kopia_server_port }}"
     environment:
       TZ: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
-      # Master encryption passphrase for the block repository layers
+      GOMEMLIMIT: "{{ kopia_go_memory_limit }}"
+      GOMAXPROCS: "{{ kopia_go_max_procs }}"
       KOPIA_PASSWORD: {{ kopia_repository_master_password | to_json }}
+      KOPIA_SERVER_USERNAME: {{ kopia_webui_user | to_json }}
+      KOPIA_SERVER_PASSWORD: {{ kopia_webui_password | to_json }}
+      KOPIA_SERVER_CONTROL_USER: {{ kopia_webui_user | to_json }}
+      KOPIA_SERVER_CONTROL_PASSWORD: {{ kopia_webui_password | to_json }}
     volumes:
-      - "{{ kopia_config_dir }}:/app/config"
-      - "{{ kopia_cache_dir }}:/app/cache"
-      - "{{ kopia_logs_dir }}:/app/logs"
-      - "{{ kopia_repository_dir }}:/repository"
+      - type: bind
+        source: "{{ kopia_config_dir }}"
+        target: /app/config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_cache_dir }}"
+        target: /app/cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_logs_dir }}"
+        target: /app/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_repository_dir }}"
+        target: /repository
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_dnsrobocert_certs_dir }}/live"
+        target: /certs/live
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_dnsrobocert_certs_dir }}/archive"
+        target: /certs/archive
+        read_only: true
+        bind:
+          create_host_path: false
     command:
       - server
       - start
       - --address=0.0.0.0:{{ kopia_server_port }}
-      - --insecure
-      - --server-username={{ kopia_webui_user }}
-      - --server-password={{ kopia_webui_password }}
-      - --server-control-username={{ kopia_webui_user }}
-      - --server-control-password={{ kopia_webui_password }}
+      - --max-concurrency={{ kopia_max_concurrency }}
+      - --tls-cert-file=/certs/live/kopia/fullchain.pem
+      - --tls-key-file=/certs/live/kopia/privkey.pem
     networks:
       - "{{ kopia_network }}"
 
-  # The Embedded OneDrive S3 API Translation Gateway
-  onedrive-s3-gateway:
-    image: "rclone/rclone:{{ rclone_image_version }}"
-    container_name: onedrive_s3_gateway
-    user: "{{ kopia_uid }}:{{ kopia_gid }}"
+  dnsrobocert:
+    container_name: kopia_dnsrobocert
+    image: "adferrand/dnsrobocert:{{ kopia_dnsrobocert_image_version }}"
     restart: unless-stopped
-    # No ports exposed to LAN - locked down internally
     environment:
-      TZ: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
+      TIMEZONE: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
     volumes:
-      - "{{ rclone_config_dir }}:/config/rclone"
-    command: >
-      serve s3 onedrive:{{ rclone_onedrive_folder_name | default('kopia-backup-vault') }}
-      --addr :9010
-      --s3-access-key-id={{ rclone_gateway_access_key }}
-      --s3-secret-access-key={{ rclone_gateway_secret_key }}
+      - type: bind
+        source: "{{ kopia_dnsrobocert_config_dir }}"
+        target: /etc/dnsrobocert
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_dnsrobocert_certs_dir }}"
+        target: /etc/letsencrypt
+        bind:
+          create_host_path: false
     networks:
       - "{{ kopia_network }}"
 

@@ -1,10 +1,29 @@
 ---
-- name: Deploy Centralized Kopia Repository Server on Ugreen NAS
-  hosts: ugreen_nas
+- name: Deploy centralized Kopia repository server
+  hosts: backup_server
   become: true
   gather_facts: true
 
   tasks:
+    - name: Get the mounted storage UUID
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, UUID, --mountpoint, "{{ srv_b6f3_mount_point }}"]
+      register: kopia_mount_uuid
+      changed_when: false
+
+    - name: Get the expected storage UUID
+      ansible.builtin.command:
+        argv: [blkid, -s, UUID, -o, value, "{{ srv_b6f3_target_partition }}"]
+      register: kopia_disk_uuid
+      changed_when: false
+
+    - name: Require the backup disk to be mounted
+      ansible.builtin.assert:
+        that:
+          - kopia_mount_uuid.stdout | trim | length > 0
+          - kopia_mount_uuid.stdout | trim == kopia_disk_uuid.stdout | trim
+        fail_msg: "The configured backup disk is not mounted at {{ srv_b6f3_mount_point }}."
+
     - name: Ensure Kopia group exists
       ansible.builtin.group:
         name: kopia
@@ -20,32 +39,248 @@
         createhome: true
         shell: /usr/sbin/nologin
 
-    - name: Construct precise infrastructure directory trees on storage layer
+    - name: Create Kopia storage directories
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
-        owner: "kopia"
-        group: "kopia"
-        mode: "0755"
+        owner: kopia
+        group: kopia
+        mode: "0700"
       loop:
         - "{{ kopia_config_dir }}"
         - "{{ kopia_cache_dir }}"
         - "{{ kopia_logs_dir }}"
         - "{{ kopia_repository_dir }}"
-        - "{{ rclone_config_dir }}"
+
+    - name: Create DNSroboCert configuration directory
+      ansible.builtin.file:
+        path: "{{ kopia_dnsrobocert_config_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create DNSroboCert certificate directory
+      ansible.builtin.file:
+        path: "{{ kopia_dnsrobocert_certs_dir }}"
+        state: directory
+        owner: root
+        group: kopia
+        mode: "0750"
+
+    - name: Configure DNSroboCert
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', '../templates/kopia_dnsrobocert.yml.j2') }}"
+        dest: "{{ kopia_dnsrobocert_config_dir }}/config.yml"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Inspect repository and connection configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ kopia_repository_dir }}/kopia.repository"
+        - "{{ kopia_repository_dir }}/kopia.repository.f"
+        - "{{ kopia_config_dir }}/repository.config"
+      register: kopia_files
+
+    - name: Determine whether a repository exists
+      ansible.builtin.set_fact:
+        kopia_repository_exists: "{{ kopia_files.results[0].stat.exists or kopia_files.results[1].stat.exists }}"
+
+    - name: Refuse to overwrite an incomplete repository
+      ansible.builtin.assert:
+        that:
+          - kopia_repository_exists or not kopia_files.results[2].stat.exists
+        fail_msg: "Kopia repository files are incomplete; investigate before continuing."
+
+    - name: Check that a new repository directory is empty
+      ansible.builtin.command:
+        argv: [find, "{{ kopia_repository_dir }}", -mindepth, "1", -maxdepth, "1", -print, -quit]
+      register: kopia_repository_contents
+      changed_when: false
+      when: not kopia_repository_exists
+
+    - name: Refuse to initialize a nonempty repository directory
+      ansible.builtin.assert:
+        that:
+          - kopia_repository_contents.stdout | length == 0
+        fail_msg: "The repository directory is not empty; investigate before initializing."
+      when: not kopia_repository_exists
+
+    - name: Inspect the Kopia image
+      ansible.builtin.command:
+        argv: [docker, image, inspect, "kopia/kopia:{{ kopia_image_version }}"]
+      register: kopia_image
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: not kopia_files.results[2].stat.exists
+
+    - name: Pull the Kopia image if absent
+      ansible.builtin.command:
+        argv: [docker, pull, "kopia/kopia:{{ kopia_image_version }}"]
+      when:
+        - not kopia_files.results[2].stat.exists
+        - kopia_image.rc != 0
+      changed_when: true
+
+    - name: Initialize or reconnect the local repository
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --network=none
+          - --hostname
+          - "{{ kopia_server_hostname }}"
+          - --user
+          - "{{ kopia_uid }}:{{ kopia_gid }}"
+          - --env
+          - KOPIA_PASSWORD
+          - --volume
+          - "{{ kopia_config_dir }}:/app/config"
+          - --volume
+          - "{{ kopia_cache_dir }}:/app/cache"
+          - --volume
+          - "{{ kopia_logs_dir }}:/app/logs"
+          - --volume
+          - "{{ kopia_repository_dir }}:/repository"
+          - "kopia/kopia:{{ kopia_image_version }}"
+          - repository
+          - "{{ 'connect' if kopia_repository_exists else 'create' }}"
+          - filesystem
+          - --path=/repository
+          - --no-persist-credentials
+      environment:
+        KOPIA_PASSWORD: "{{ kopia_repository_master_password }}"
+      when: not kopia_files.results[2].stat.exists
+      changed_when: true
+      no_log: true
+
+    - name: Start DNSroboCert without changing the existing Kopia server
+      community.docker.docker_compose_v2:
+        project_name: "{{ kopia_project_name }}"
+        state: present
+        services:
+          - dnsrobocert
+        pull: missing
+        definition: "{{ lookup('ansible.builtin.template', '../templates/kopia_docker_compose.yml.j2') | from_yaml }}"
+      no_log: true
+
+    - name: Wait for DNSroboCert to finish certificate deployment
+      ansible.builtin.stat:
+        path: "{{ kopia_dnsrobocert_config_dir }}/reload"
+      register: kopia_dnsrobocert_deployed
+      until: kopia_dnsrobocert_deployed.stat.exists
+      retries: 120
+      delay: 5
+
+    - name: Verify the DNSroboCert certificate and key
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          certificate={{ (kopia_dnsrobocert_certs_dir ~ '/live/kopia/fullchain.pem') | quote }}
+          key={{ (kopia_dnsrobocert_certs_dir ~ '/live/kopia/privkey.pem') | quote }}
+          openssl verify -verify_hostname {{ kopia_domain | quote }} -untrusted "$certificate" "$certificate"
+          openssl x509 -in "$certificate" -noout -checkend 86400
+          certificate_public_key=$(openssl x509 -in "$certificate" -noout -pubkey)
+          key_public_key=$(openssl pkey -in "$key" -pubout)
+          if [ "$certificate_public_key" != "$key_public_key" ]; then
+            echo "The DNSroboCert certificate and private key do not match." >&2
+            exit 1
+          fi
+          for file in "$certificate" "$key"; do
+            if ! runuser -u kopia -- test -r "$file"; then
+              echo "Kopia cannot read $file." >&2
+              exit 1
+            fi
+          done
+        executable: /bin/sh
+      changed_when: false
+
+    - name: Configure the Kopia certificate renewal restart service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kopia-certificate-reload.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Restart Kopia after certificate renewal
+          Requires=docker.service
+          After=docker.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/docker restart {{ kopia_server_hostname }}
+      register: kopia_certificate_reload_service
+
+    - name: Configure the Kopia certificate renewal watcher
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kopia-certificate-reload.path
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Watch for renewed Kopia certificates
+          RequiresMountsFor={{ kopia_dnsrobocert_config_dir }}
+
+          [Path]
+          PathChanged={{ kopia_dnsrobocert_config_dir }}/reload
+          Unit=kopia-certificate-reload.service
+
+          [Install]
+          WantedBy=multi-user.target
+      register: kopia_certificate_reload_path
 
     - name: Bring up the Kopia server stack using docker compose v2
       community.docker.docker_compose_v2:
         project_name: "{{ kopia_project_name }}"
         state: present
-        pull: always
+        pull: missing
+        wait: true
+        wait_timeout: 900
         definition: "{{ lookup('ansible.builtin.template', '../templates/kopia_docker_compose.yml.j2') | from_yaml }}"
+      no_log: true
 
-    - name: Configure Kopia proxy in NPM
-      ansible.builtin.include_role:
-        name: npm_proxy
+    - name: Enable the Kopia certificate renewal watcher
+      ansible.builtin.systemd_service:
+        name: kopia-certificate-reload.path
+        daemon_reload: "{{ kopia_certificate_reload_service.changed or kopia_certificate_reload_path.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if kopia_certificate_reload_path.changed else 'started' }}"
+
+    - name: Verify the Kopia TLS endpoint and certificate
+      ansible.builtin.shell:
+        cmd: |
+          set -eu -o pipefail
+          served=$(openssl s_client \
+            -connect {{ (srv_b6f3_lan_ip ~ ':' ~ kopia_server_port) | quote }} \
+            -servername {{ kopia_domain | quote }} \
+            -verify_hostname {{ kopia_domain | quote }} \
+            -verify_return_error </dev/null | openssl x509 -noout -fingerprint -sha256)
+          installed=$(openssl x509 -in {{ (kopia_dnsrobocert_certs_dir ~ '/live/kopia/fullchain.pem') | quote }} \
+            -noout -fingerprint -sha256)
+          if [ "$served" != "$installed" ]; then
+            echo "Kopia is not serving the certificate installed by DNSroboCert." >&2
+            exit 1
+          fi
+        executable: /bin/bash
+      register: kopia_tls_check
+      until: kopia_tls_check.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false
+
+- name: Configure Kopia DNS
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: dns_cname
       vars:
-        npm_proxy_certificate_domain: "{{ kopia_certificate_domain }}"
-        npm_proxy_domain: "{{ kopia_domain }}"
-        npm_proxy_forward_host: "{{ kopia_server_hostname }}"
-        npm_proxy_forward_port: "{{ kopia_server_port }}"
+        dns_cname_host: "{{ kopia_domain }}"
+        dns_cname_target: "{{ srv_b6f3_domain }}"

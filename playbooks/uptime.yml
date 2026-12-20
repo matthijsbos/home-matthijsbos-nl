@@ -11,21 +11,36 @@
   hosts: ugreen_nas
   become: true
   tasks:
-    - name: Ensure Uptime Kuma group exists
-      ansible.builtin.group:
-        name: "{{ uptime_kuma_group }}"
-        gid: "{{ uptime_kuma_gid }}"
-        state: present
+    - name: Resolve Uptime Kuma user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ uptime_kuma_user }}"
 
-    - name: Ensure Uptime Kuma service user exists
-      ansible.builtin.user:
-        name: "{{ uptime_kuma_user }}"
-        uid: "{{ uptime_kuma_uid }}"
-        group: "{{ uptime_kuma_group }}"
-        create_home: false
-        shell: /usr/sbin/nologin
-        system: true
-        state: present
+    - name: Resolve Uptime Kuma group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ uptime_kuma_group }}"
+
+    - name: Set Uptime Kuma runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        uptime_kuma_uid: "{{ ansible_facts.getent_passwd[uptime_kuma_user][1] | int }}"
+        uptime_kuma_gid: "{{ ansible_facts.getent_group[uptime_kuma_group][1] | int }}"
+        uptime_kuma_primary_gid: "{{ ansible_facts.getent_passwd[uptime_kuma_user][2] | int }}"
+        uptime_kuma_group_members: "{{ ansible_facts.getent_group[uptime_kuma_group][2] | default('') }}"
+
+    - name: Require Uptime Kuma user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            uptime_kuma_primary_gid == uptime_kuma_gid or
+            uptime_kuma_user in uptime_kuma_group_members.split(',')
+        fail_msg: "UGOS user '{{ uptime_kuma_user }}' must use '{{ uptime_kuma_group }}' as its primary group or be a member of it."
+
+    - name: Stop Uptime Kuma before migrating data ownership
+      community.docker.docker_compose_v2:
+        project_name: uptime-kuma
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/uptime_kuma_docker_compose.yml.j2') | from_yaml }}"
 
     - name: Ensure Uptime Kuma bridge network exists
       community.docker.docker_network:
@@ -42,6 +57,13 @@
         group: "{{ uptime_kuma_group }}"
         mode: '0755'
 
+    - name: Transfer existing Uptime Kuma data ownership
+      ansible.builtin.file:
+        path: "{{ uptime_kuma_data_dir }}"
+        owner: "{{ uptime_kuma_user }}"
+        group: "{{ uptime_kuma_group }}"
+        recurse: true
+
     - name: Deploy Uptime Kuma stack
       community.docker.docker_compose_v2:
         project_name: uptime-kuma
@@ -49,9 +71,13 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/uptime_kuma_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure administrator access to Uptime Kuma data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ uptime_kuma_data_dir }}"
+    - name: Require Uptime Kuma to write to its data directory
+      ansible.builtin.shell:
+        cmd: |
+          docker exec --user "{{ uptime_kuma_uid }}:{{ uptime_kuma_gid }}" uptime-kuma sh -ec '
+            ls -A /app/data >/dev/null
+            temporary_file=$(mktemp /app/data/.ansible-uptime-access.XXXXXX)
+            rm -f "$temporary_file"
+          '
+        executable: /bin/sh
+      changed_when: false

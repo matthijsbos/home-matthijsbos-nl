@@ -125,11 +125,9 @@ transmission_trackers_image_version: "1.9.9"
 transmission_user: "docker_transmission"
 uptime_domain: "uptime.home.matthijsbos.nl"
 uptime_kuma_data_dir: "/volume3/Docker/uptime/uptime-kuma/data"
-uptime_kuma_gid: 2005
-uptime_kuma_group: uptime_kuma
+uptime_kuma_group: docker_uptime
 uptime_kuma_image_version: "2.5.13-rootless"
-uptime_kuma_uid: 2005
-uptime_kuma_user: uptime_kuma
+uptime_kuma_user: docker_uptime
 uptime_network: "uptime_bridge"
 vaultwarden_certificate_domain: "*.home.matthijsbos.nl"
 vaultwarden_domain: "vaultwarden.home.matthijsbos.nl"

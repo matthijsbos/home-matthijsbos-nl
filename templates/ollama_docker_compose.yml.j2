@@ -1,0 +1,28 @@
+services:
+  ollama:
+    image: "docker.io/ollama/ollama:{{ ollama_image_version }}"
+    container_name: "{{ container_name }}"
+    restart: always
+    user: "{{ user_info.uid }}:{{ user_info.group }}"
+    group_add:
+      - "44"
+      - "991"
+    devices:
+      - "/dev/kfd:/dev/kfd"
+      - "/dev/dri:/dev/dri"
+    environment:
+      OLLAMA_MODELS: "/models"
+      OLLAMA_VULKAN: "1"
+      OLLAMA_HOST: "0.0.0.0"
+      OLLAMA_IGPU_ENABLE: "1"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: "q8_0"
+      OLLAMA_KEEP_ALIVE: "24h"
+      OLLAMA_MAX_VRAM: "7500000000"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_MODELS: "2"
+      HOME: "/models"
+    volumes:
+      - "{{ model_dir }}:/models"
+    ports:
+      - "11434:11434"

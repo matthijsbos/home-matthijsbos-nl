@@ -7,7 +7,6 @@
   vars:
     # Container configuration
     container_name: "openllama_inference"
-    image_target: "docker.io/ollama/ollama:latest"
 
     # Dedicated User Configuration
     app_user: "ai_runner"
@@ -218,35 +217,23 @@
         state: present
         update_cache: true
 
-    - name: Deploy secure Ollama container as non-root user
+    - name: Inspect existing Ollama container
+      community.docker.docker_container_info:
+        name: "{{ container_name }}"
+      register: ollama_container_info
+
+    - name: Remove unmanaged Ollama container before Compose deployment
       community.docker.docker_container:
         name: "{{ container_name }}"
-        image: "{{ image_target }}"
-        state: started
-        restart_policy: always
-        user: "{{ user_info.uid }}:{{ user_info.group }}" # Forces container to run as ai_runner
-        groups:
-          - "44"   # Host GID for 'video'
-          - "991"  # Host GID for 'render'
-        devices:
-          - "/dev/kfd:/dev/kfd"
-          - "/dev/dri:/dev/dri"
-        env:
-          OLLAMA_MODELS: "/models" # Redirects internal storage away from /root
-          OLLAMA_VULKAN: "1" # Enable Vulkan support for APU acceleration
-          OLLAMA_HOST: "0.0.0.0"
-          OLLAMA_IGPU_ENABLE: "1"
-          OLLAMA_FLASH_ATTENTION: "1"
-          OLLAMA_KV_CACHE_TYPE: "q8_0"
-          OLLAMA_KEEP_ALIVE: "24h"
-          OLLAMA_MAX_VRAM: "7500000000"
-          OLLAMA_NUM_PARALLEL: "1"
-          OLLAMA_MAX_MODELS: "2"
-          HOME: "/models"
-        volumes:
-          - "{{ model_dir }}:/models"
-        ports:
-          - "11434:11434"
+        state: absent
+      when:
+        - ollama_container_info.exists
+        - (ollama_container_info.container.Config.Labels | default({})).get('com.docker.compose.project') != 'ollama-inference'
+
+    - name: Deploy secure Ollama stack as non-root user
+      community.docker.docker_compose_v2:
+        project_name: ollama-inference
+        definition: "{{ lookup('ansible.builtin.template', '../templates/ollama_docker_compose.yml.j2') | from_yaml }}"
 
     - name: Wait dynamically for Ollama API to be ready
       ansible.builtin.uri:

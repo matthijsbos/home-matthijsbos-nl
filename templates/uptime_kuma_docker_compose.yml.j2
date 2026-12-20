@@ -15,4 +15,5 @@ services:
 
 networks:
   "{{ uptime_network }}":
-    external: true
+    name: "{{ uptime_network }}"
+    driver: bridge

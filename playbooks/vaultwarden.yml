@@ -39,6 +39,13 @@
         state: stopped
         definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
 
+    - name: Ensure Vaultwarden stack directory is root-owned
+      ansible.builtin.file:
+        path: "{{ vaultwarden_server_dir | dirname }}"
+        state: directory
+        owner: root
+        group: root
+
     - name: Ensure Vaultwarden server deployment directory exists
       ansible.builtin.file:
         path: "{{ vaultwarden_server_dir }}"

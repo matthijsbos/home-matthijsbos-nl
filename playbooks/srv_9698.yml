@@ -23,49 +23,16 @@
         name: docker
         state: present
 
-    - name: Ensure the Docker stack root exists
-      ansible.builtin.file:
+    - name: Inspect the UGREENOS Docker shared folder
+      ansible.builtin.stat:
         path: "{{ docker_stack_root }}"
-        state: directory
-        owner: root
-        group: root
-        mode: '0755'
+      register: docker_stack_root_info
 
-    - name: Grant the NAS administrator access to the Docker stack root
-      ansible.posix.acl:
-        path: "{{ docker_stack_root }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        state: present
-        recalculate_mask: mask
-
-    - name: Set the Docker stack root ACL mask
-      ansible.posix.acl:
-        path: "{{ docker_stack_root }}"
-        etype: mask
-        permissions: rwX
-        state: present
-        recalculate_mask: no_mask
-
-    - name: Set default NAS administrator access to the Docker stack root
-      ansible.posix.acl:
-        path: "{{ docker_stack_root }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        state: present
-        recalculate_mask: mask
-
-    - name: Set the default Docker stack root ACL mask
-      ansible.posix.acl:
-        path: "{{ docker_stack_root }}"
-        etype: mask
-        permissions: rwX
-        default: true
-        state: present
-        recalculate_mask: no_mask
+    - name: Require the UGREENOS Docker shared folder to exist
+      ansible.builtin.assert:
+        that:
+          - docker_stack_root_info.stat.isdir | default(false)
+        fail_msg: Create the Docker shared folder in UGREENOS before deploying stacks.
 
     - name: Ensure the NAS administrator is in the docker group
       ansible.builtin.user:

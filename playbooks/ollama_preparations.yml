@@ -12,7 +12,6 @@
     docker_install_compose: false
     docker_compose_package: docker-compose-plugin
     # Immich machine-learning container settings
-    immich_version: "v2.7.5"
     immich_model_cache_volume: "immich_model_cache"
 
   roles:
@@ -28,7 +27,7 @@
           - vainfo
           - libgl1-mesa-dri
         state: present
-        update_cache: yes
+        update_cache: true
 
     - name: Check if consoleblank is already present in GRUB
       ansible.builtin.command: grep -q "consoleblank=" /etc/default/grub
@@ -43,7 +42,7 @@
         regexp: '^(GRUB_CMDLINE_LINUX_DEFAULT=".*)"$'
         line: '\1 consoleblank=300"'
       when: consoleblank_check.rc != 0
-      register: grub_append
+      notify: Update GRUB
 
     - name: Update existing consoleblank value to 300 if already present
       ansible.builtin.replace:
@@ -51,22 +50,23 @@
         regexp: 'consoleblank=\d+'
         replace: 'consoleblank=300'
       when: consoleblank_check.rc == 0
-      register: grub_replace
-
-    - name: Update GRUB
-      ansible.builtin.command: update-grub
-      when: grub_replace.changed or grub_append.changed
-      
+      notify: Update GRUB
 
     - name: Blacklist noisy Steam Deck inputs to prevent TTY ghost wakes
       ansible.builtin.copy:
         dest: /etc/modprobe.d/steamdeck-blacklist.conf
+        mode: '0644'
         content: |
           # Disable touchscreen digitizer and gamepad to prevent TTY ghost wakes
           blacklist hid_multitouch
           blacklist hid_steam
-      register: blacklist_conf
+      notify: Update initramfs
 
-    - name: Update initramfs to apply blacklist
+  handlers:
+    - name: Update GRUB
+      ansible.builtin.command: update-grub
+      changed_when: false
+
+    - name: Update initramfs
       ansible.builtin.command: update-initramfs -u
-      when: blacklist_conf.changed
+      changed_when: false

@@ -8,21 +8,36 @@
         dns_cname_host: "{{ vaultwarden_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
-    - name: Ensure Vaultwarden group exists
-      ansible.builtin.group:
-        name: "{{ vaultwarden_group }}"
-        gid: "{{ vaultwarden_gid }}"
-        state: present
+    - name: Resolve Vaultwarden user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ vaultwarden_user }}"
 
-    - name: Ensure Vaultwarden user exists
-      ansible.builtin.user:
-        name: "{{ vaultwarden_user }}"
-        uid: "{{ vaultwarden_uid }}"
-        group: "{{ vaultwarden_group }}"
-        create_home: false
-        shell: /usr/sbin/nologin
-        system: true
-        state: present
+    - name: Resolve Vaultwarden group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ vaultwarden_group }}"
+
+    - name: Set Vaultwarden runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        vaultwarden_uid: "{{ ansible_facts.getent_passwd[vaultwarden_user][1] | int }}"
+        vaultwarden_gid: "{{ ansible_facts.getent_group[vaultwarden_group][1] | int }}"
+        vaultwarden_primary_gid: "{{ ansible_facts.getent_passwd[vaultwarden_user][2] | int }}"
+        vaultwarden_group_members: "{{ ansible_facts.getent_group[vaultwarden_group][2] | default('') }}"
+
+    - name: Require Vaultwarden user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            vaultwarden_primary_gid == vaultwarden_gid or
+            vaultwarden_user in vaultwarden_group_members.split(',')
+        fail_msg: "UGOS user '{{ vaultwarden_user }}' must use '{{ vaultwarden_group }}' as its primary group or be a member of it."
+
+    - name: Stop Vaultwarden before migrating data ownership
+      community.docker.docker_compose_v2:
+        project_name: vaultwarden
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
 
     - name: Ensure Vaultwarden server deployment directory exists
       ansible.builtin.file:
@@ -32,6 +47,13 @@
         group: "{{ vaultwarden_group }}"
         mode: '0755'
 
+    - name: Transfer existing Vaultwarden data ownership
+      ansible.builtin.file:
+        path: "{{ vaultwarden_server_dir }}"
+        owner: "{{ vaultwarden_user }}"
+        group: "{{ vaultwarden_group }}"
+        recurse: true
+
     - name: Deploy Vaultwarden stack
       community.docker.docker_compose_v2:
         project_name: vaultwarden # Required when not using a directory (project_src)
@@ -39,12 +61,16 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure administrator access to Vaultwarden data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ vaultwarden_server_dir }}"
+    - name: Require Vaultwarden to write to its data directory
+      ansible.builtin.shell:
+        cmd: |
+          docker exec --user "{{ vaultwarden_uid }}:{{ vaultwarden_gid }}" "{{ vaultwarden_server_hostname }}" sh -ec '
+            ls -A /data >/dev/null
+            temporary_file=$(mktemp /data/.ansible-vaultwarden-access.XXXXXX)
+            rm -f "$temporary_file"
+          '
+        executable: /bin/sh
+      changed_when: false
 
     - name: Fetch NPM API token
       nils_ost.proxymanager.token:

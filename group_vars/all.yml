@@ -131,11 +131,9 @@ uptime_kuma_user: docker_uptime
 uptime_network: "uptime_bridge"
 vaultwarden_certificate_domain: "*.home.matthijsbos.nl"
 vaultwarden_domain: "vaultwarden.home.matthijsbos.nl"
-vaultwarden_gid: 1501
-vaultwarden_group: vaultwarden
+vaultwarden_group: docker_vaultwarden
 vaultwarden_image_version: "1.37.5"
 vaultwarden_network: vaultwarden_bridge
 vaultwarden_server_dir: /volume3/Docker/Vaultwarden/Server
 vaultwarden_server_hostname: vaultwarden_server
-vaultwarden_uid: 995
-vaultwarden_user: vaultwarden
+vaultwarden_user: docker_vaultwarden

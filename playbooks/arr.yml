@@ -55,12 +55,6 @@
             arr_user in (ansible_facts.getent_group[arr_group][2] | default('')).split(',')
         fail_msg: "UGOS user '{{ arr_user }}' must use '{{ arr_group }}' as its primary group or be a member of it."
 
-    - name: Stop Arr before migrating configuration ownership
-      community.docker.docker_compose_v2:
-        project_name: arr
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/arr_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Ensure Arr and Transmission bridge networks exist
       community.docker.docker_network:
         name: "{{ item }}"
@@ -101,25 +95,12 @@
         - bazarr
         - profilarr
 
-    - name: Transfer existing Arr config ownership to the UGOS service identity
-      ansible.builtin.file:
-        path: "{{ arr_stack_dir }}/{{ item }}/config"
-        owner: "{{ arr_user }}"
-        group: "{{ arr_group }}"
-        recurse: true
-      loop:
-        - radarr
-        - sonarr
-        - prowlarr
-        - bazarr
-        - profilarr
-
     - name: Ensure FlareSolverr config directory permissions
       ansible.builtin.file:
         path: "{{ arr_stack_dir }}/flaresolverr/config"
         state: directory
-        owner: "1000"
-        group: "1000"
+        owner: "{{ arr_user }}"
+        group: "{{ arr_group }}"
         mode: '0700'
 
     - name: Deploy Arr stack

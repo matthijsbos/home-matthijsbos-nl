@@ -76,8 +76,17 @@ services:
     container_name: flaresolverr
     environment:
       TZ: Europe/Amsterdam
-    # This image requires its built-in flaresolverr UID to execute chromedriver.
-    user: "1000:1000"
+      HOME: /config
+      XDG_CACHE_HOME: /config/.cache
+    # Root startup repairs the bundled driver owner, then drops to the Arr identity.
+    user: "0:0"
+    command:
+      - /bin/sh
+      - -ec
+      - >-
+        chown {{ arr_uid }}:{{ arr_gid }} /app/chromedriver &&
+        exec /usr/bin/setpriv --reuid={{ arr_uid }} --regid={{ arr_gid }}
+        --clear-groups /usr/local/bin/python -u /app/flaresolverr.py
     ports:
       - "8191:8191"
     volumes:

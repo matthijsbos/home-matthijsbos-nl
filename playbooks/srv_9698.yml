@@ -33,10 +33,3 @@
         that:
           - docker_stack_root_info.stat.isdir | default(false)
         fail_msg: Create the Docker shared folder in UGREENOS before deploying stacks.
-
-    - name: Ensure the NAS administrator is in the docker group
-      ansible.builtin.user:
-        name: "{{ storage_admin_user }}"
-        groups: docker
-        append: true
-        state: present

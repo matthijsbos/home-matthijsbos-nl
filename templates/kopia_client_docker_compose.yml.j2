@@ -4,6 +4,8 @@ services:
     container_name: kopia_client
     hostname: "{{ kopia_client_hostname }}"
     user: "{{ kopia_client_uid }}:{{ kopia_client_gid }}"
+    group_add:
+      - "{{ kopia_vaultwarden_gid }}"
     restart: unless-stopped
     environment:
       TZ: Europe/Amsterdam
@@ -29,6 +31,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: "{{ kopia_vaultwarden_staging_dir }}"
+        target: /source/vaultwarden
+        read_only: true
+        bind:
+          create_host_path: false
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
@@ -40,4 +48,6 @@ services:
           --override-hostname={{ kopia_client_hostname | quote }} \
           --no-persist-credentials
         /bin/kopia policy set /source/transmission --snapshot-interval=24h --max-parallel-file-reads=1
+        /bin/kopia policy set /source/vaultwarden --manual --max-parallel-file-reads=1 \
+          --ignore-file-errors=false --ignore-dir-errors=false
         exec /bin/kopia server start --address=127.0.0.1:51515 --insecure --no-ui --no-grpc --no-control-api

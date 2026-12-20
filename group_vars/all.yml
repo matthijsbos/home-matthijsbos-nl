@@ -70,6 +70,7 @@ kopia_project_name: "kopia"
 kopia_repository_dir: "{{ srv_b6f3_mount_point }}/kopia/repository"
 kopia_server_hostname: "kopia_server"
 kopia_server_port: "443"
+kopia_server_refresh_interval: "5m"
 kopia_uid: 1501
 kopia_webui_user: "admin"
 mainsail_image_version: "v2.19.0"

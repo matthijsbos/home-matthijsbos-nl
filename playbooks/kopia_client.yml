@@ -96,6 +96,18 @@
       ansible.builtin.set_fact:
         kopia_client_uid: "{{ ansible_facts.getent_passwd[transmission_user][1] | int }}"
         kopia_client_gid: "{{ ansible_facts.getent_group[transmission_group][1] | int }}"
+        kopia_vaultwarden_staging_dir: "{{ kopia_client_dir }}-vaultwarden"
+
+    - name: Create the Vaultwarden backup access group
+      ansible.builtin.group:
+        name: kopia-vaultwarden
+        system: true
+        state: present
+      register: kopia_vaultwarden_group
+
+    - name: Set the Vaultwarden backup group ID
+      ansible.builtin.set_fact:
+        kopia_vaultwarden_gid: "{{ kopia_vaultwarden_group.gid }}"
 
     - name: Inspect the Transmission configuration directory
       ansible.builtin.stat:
@@ -107,6 +119,45 @@
         that:
           - kopia_client_source.stat.isdir | default(false)
         fail_msg: The Transmission configuration directory must exist before deploying its backup.
+
+    - name: Inspect the Vaultwarden database
+      ansible.builtin.stat:
+        path: "{{ vaultwarden_server_dir }}/db.sqlite3"
+      register: kopia_vaultwarden_database
+
+    - name: Require the Vaultwarden SQLite database
+      ansible.builtin.assert:
+        that:
+          - kopia_vaultwarden_database.stat.isreg | default(false)
+        fail_msg: The Vaultwarden SQLite database must exist before deploying its backup.
+
+    - name: Require Vaultwarden backup tools
+      ansible.builtin.command:
+        argv: [which, "{{ item }}"]
+      loop:
+        - sqlite3
+        - rsync
+      changed_when: false
+
+    - name: Create the private Vaultwarden backup staging directory
+      ansible.builtin.file:
+        path: "{{ kopia_vaultwarden_staging_dir }}"
+        state: directory
+        owner: root
+        group: kopia-vaultwarden
+        mode: "0750"
+
+    - name: Inspect Vaultwarden staging ACLs
+      ansible.builtin.command:
+        argv: [getfacl, --absolute-names, "{{ kopia_vaultwarden_staging_dir }}"]
+      register: kopia_vaultwarden_staging_acl
+      changed_when: false
+
+    - name: Remove inherited Vaultwarden staging ACLs
+      ansible.builtin.command:
+        argv: [setfacl, --remove-all, --remove-default, "{{ kopia_vaultwarden_staging_dir }}"]
+      when: kopia_vaultwarden_staging_acl.stdout is search('(?m)^(default:|user:[^:]+:|group:[^:]+:)')
+      changed_when: true
 
     - name: Create Kopia client directories
       ansible.builtin.file:
@@ -219,3 +270,68 @@
       delay: 5
       until: kopia_client_ready.rc == 0
       changed_when: false
+
+    - name: Install the Vaultwarden backup script
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.template', '../templates/kopia_vaultwarden_backup.sh.j2') }}"
+        dest: /usr/local/sbin/kopia-vaultwarden-backup
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Configure the Vaultwarden backup service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kopia-vaultwarden-backup.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Back up Vaultwarden with Kopia
+          Requires=docker.service
+          After=docker.service
+          StartLimitIntervalSec=0
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/kopia-vaultwarden-backup
+          TimeoutStartSec=2h
+          Restart=on-failure
+          RestartSec=5min
+      register: kopia_vaultwarden_service
+
+    - name: Configure the Vaultwarden backup timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/kopia-vaultwarden-backup.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Back up Vaultwarden daily
+
+          [Timer]
+          OnCalendar=*-*-* 03:15:00
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+      register: kopia_vaultwarden_timer
+
+    - name: Enable the Vaultwarden backup timer
+      ansible.builtin.systemd_service:
+        name: kopia-vaultwarden-backup.timer
+        daemon_reload: "{{ kopia_vaultwarden_service.changed or kopia_vaultwarden_timer.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if kopia_vaultwarden_timer.changed else 'started' }}"
+
+    - name: Inspect the Vaultwarden backup success marker
+      ansible.builtin.stat:
+        path: "{{ kopia_vaultwarden_staging_dir }}/.backup-success"
+      register: kopia_vaultwarden_backup_success
+
+    - name: Run the initial Vaultwarden backup
+      ansible.builtin.systemd_service:
+        name: kopia-vaultwarden-backup.service
+        state: started
+      when: not kopia_vaultwarden_backup_success.stat.exists

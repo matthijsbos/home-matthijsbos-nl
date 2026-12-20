@@ -205,6 +205,13 @@
         state: present
         definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
 
+    - name: Require Jellyfin to list its read-only media shares
+      ansible.builtin.shell:
+        cmd: |
+          docker exec jellyfin_server sh -ec 'ls -A /movies >/dev/null && ls -A /series >/dev/null'
+        executable: /bin/sh
+      changed_when: false
+
     - name: Ensure Jellyfin configuration root remains writable by the administrator
       ansible.builtin.file:
         path: "{{ jellyfin_stack_dir }}/jellyfin/config"

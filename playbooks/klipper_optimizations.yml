@@ -50,7 +50,10 @@
       ansible.builtin.lineinfile:
         path: /etc/default/grub
         regexp: '^GRUB_CMDLINE_LINUX_DEFAULT='
-        line: 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash consoleblank=60 intel_idle.max_cstate=1 processor.max_cstate=1 mce=ignore_ce nouveau.modeset=0 raw_irq_balance_mask=1"'
+        line: >-
+          GRUB_CMDLINE_LINUX_DEFAULT="quiet splash consoleblank=60
+          intel_idle.max_cstate=1 processor.max_cstate=1 mce=ignore_ce
+          nouveau.modeset=0 raw_irq_balance_mask=1"
       notify: Update GRUB
 
     # 4. BLACKLIST HARDWARE WATCHDOGS (Stop Kernel Interruption Windows)
@@ -151,44 +154,12 @@
     - name: Deploy Klipper, Moonraker, and Mainsail Stack
       community.docker.docker_compose_v2:
         project_name: klipper-stack
-        definition:
-          version: '3.8'
-          services:
-            klipper:
-              image: mkuf/klipper:latest
-              container_name: klipper
-              privileged: true
-              volumes:
-                - /home/{{ ansible_user }}/klipper_config:/opt/klipper/config
-                - /home/{{ ansible_user }}/gcode_files:/opt/klipper/gcodes
-                - /dev:/dev
-              devices:
-                - "{{ printer_serial_port }}:{{ printer_serial_port }}"
-              restart: unless-stopped
-
-            moonraker:
-              image: mkuf/moonraker:latest
-              container_name: moonraker
-              volumes:
-                - /home/{{ ansible_user }}/klipper_config:/opt/printer_data/config
-                - /home/{{ ansible_user }}/klipper_logs:/opt/printer_data/logs
-                - /home/{{ ansible_user }}/gcode_files:/opt/printer_data/gcodes
-              ports:
-                - "7125:7125"
-              restart: unless-stopped
-
-            mainsail:
-              image: ghcr.io/mainsail-crew/mainsail:latest
-              container_name: mainsail
-              ports:
-                - "8080:80"
-              volumes:
-                - /home/{{ ansible_user }}/klipper_config:/usr/share/nginx/html/config
-              restart: unless-stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/klipper_docker_compose.yml.j2') | from_yaml }}"
 
   handlers:
     - name: Update GRUB
       ansible.builtin.command: update-grub
+      changed_when: false
     - name: Restart systemd-logind
       ansible.builtin.systemd:
         name: systemd-logind
@@ -199,3 +170,4 @@
         state: restarted
     - name: Reload udev
       ansible.builtin.shell: udevadm control --reload-rules && udevadm trigger
+      changed_when: false

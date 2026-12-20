@@ -2,15 +2,15 @@ name: "{{ kopia_project_name }}"
 services:
   "{{ kopia_server_hostname }}":
     container_name: "{{ kopia_server_hostname }}"
-    image: kopia/kopia:0.15
+    image: "kopia/kopia:{{ kopia_image_version }}"
     user: "{{ kopia_uid }}:{{ kopia_gid }}"
     restart: unless-stopped
     ports:
       - "{{ kopia_server_port }}:{{ kopia_server_port }}"
     environment:
-      - TZ={{ kopia_timezone | default('Europe/Amsterdam') }}
+      TZ: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
       # Master encryption passphrase for the block repository layers
-      - KOPIA_PASSWORD={{ kopia_repository_master_password }}
+      KOPIA_PASSWORD: {{ kopia_repository_master_password | to_json }}
     volumes:
       - "{{ kopia_config_dir }}:/app/config"
       - "{{ kopia_cache_dir }}:/app/cache"
@@ -30,13 +30,13 @@ services:
 
   # The Embedded OneDrive S3 API Translation Gateway
   onedrive-s3-gateway:
-    image: rclone/rclone:1.65
+    image: "rclone/rclone:{{ rclone_image_version }}"
     container_name: onedrive_s3_gateway
     user: "{{ kopia_uid }}:{{ kopia_gid }}"
     restart: unless-stopped
     # No ports exposed to LAN - locked down internally
     environment:
-      - TZ={{ kopia_timezone | default('Europe/Amsterdam') }}
+      TZ: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
     volumes:
       - "{{ rclone_config_dir }}:/config/rclone"
     command: >

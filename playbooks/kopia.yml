@@ -26,7 +26,7 @@
         state: directory
         owner: "kopia"
         group: "kopia"
-        mode: '0755'
+        mode: "0755"
       loop:
         - "{{ kopia_config_dir }}"
         - "{{ kopia_cache_dir }}"
@@ -57,7 +57,7 @@
         url: "{{ npm_auth.url }}"
         token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
         domain_name: "{{ kopia_certificate_domain }}"
-        provider: 'other'
+        provider: "other"
         state: present
       delegate_to: localhost
       become: false
@@ -82,7 +82,7 @@
       ansible.builtin.include_role:
         name: storage_admin_access
       vars:
-        storage_admin_acl_paths:
+        storage_admin_access_paths:
           - "{{ kopia_config_dir }}"
           - "{{ kopia_cache_dir }}"
           - "{{ kopia_logs_dir }}"

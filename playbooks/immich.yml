@@ -34,9 +34,22 @@
       loop:
         - "{{ immich_config_dir }}"
         - "{{ immich_cache_dir }}"
-        - "{{ immich_photos_dir }}"
         - "{{ immich_postgress_config_dir }}"
         - "{{ immich_postgress_config_dir }}/postgres"
+
+    - name: Require UGREENOS-granted Immich access to the photo share
+      ansible.builtin.shell:
+        cmd: |
+          if [ -r {{ immich_photos_dir | quote }} ] &&
+             [ -w {{ immich_photos_dir | quote }} ] &&
+             [ -x {{ immich_photos_dir | quote }} ]; then
+            exit 0
+          fi
+          echo "UGREENOS must grant Immich read/write/traverse access to {{ immich_photos_dir }}" >&2
+          exit 1
+        executable: /bin/sh
+      become_user: immich
+      changed_when: false
 
     - name: Create the Immich model-cache volume when absent
       community.docker.docker_volume:
@@ -109,7 +122,6 @@
         storage_admin_acl_paths:
           - "{{ immich_config_dir }}"
           - "{{ immich_cache_dir }}"
-          - "{{ immich_photos_dir }}"
           - "{{ immich_postgress_config_dir }}"
           - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
         storage_admin_acl_traversal_paths:

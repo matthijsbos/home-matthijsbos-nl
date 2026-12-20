@@ -16,14 +16,14 @@
       Authorization: "Token {{ netbird_api_token }}"
       Accept: application/json
     return_content: true
-  register: netbird_zones_resp
+  register: dns_cname_zones_resp
   delegate_to: localhost
   no_log: true
 
 - name: Build merged records list keeping existing zone records
   ansible.builtin.set_fact:
-    netbird_merged_records: >-
-      {%- set zone_records = (netbird_zones_resp.json | default([]))
+    dns_cname_merged_records: >-
+      {%- set zone_records = (dns_cname_zones_resp.json | default([]))
             | selectattr('domain', 'equalto', dns_cname_netbird_zone_domain)
             | map(attribute='records')
             | flatten -%}
@@ -51,6 +51,6 @@
     api_token: "{{ netbird_api_token }}"
     domain: "{{ dns_cname_netbird_zone_domain }}"
     state: present
-    records: "{{ netbird_merged_records }}"
+    records: "{{ dns_cname_merged_records }}"
   delegate_to: localhost
   no_log: true

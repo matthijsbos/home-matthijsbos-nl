@@ -9,27 +9,50 @@
         dns_cname_host: "{{ immich_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
   tasks:
-    - name: Ensure Immich group exists
-      ansible.builtin.group:
-        name: immich
-        gid: "{{ immich_gid }}"
-        state: present
+    - name: Resolve Immich user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ immich_user }}"
 
-    - name: Create dedicated immich user
-      ansible.builtin.user:
-        name: immich
-        uid: "{{ immich_uid }}"
-        group: immich
-        state: present
-        createhome: true
-        shell: /usr/sbin/nologin
+    - name: Resolve Immich group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ immich_group }}"
+
+    - name: Set Immich runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        immich_uid: "{{ ansible_facts.getent_passwd[immich_user][1] | int }}"
+        immich_gid: "{{ ansible_facts.getent_group[immich_group][1] | int }}"
+        immich_primary_gid: "{{ ansible_facts.getent_passwd[immich_user][2] | int }}"
+        immich_group_members: "{{ ansible_facts.getent_group[immich_group][2] | default('') }}"
+
+    - name: Require Immich user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            immich_primary_gid == immich_gid or
+            immich_user in immich_group_members.split(',')
+        fail_msg: "UGOS user '{{ immich_user }}' must use '{{ immich_group }}' as its primary group or be a member of it."
+
+    - name: Stop Immich before migrating configuration ownership
+      community.docker.docker_compose_v2:
+        project_name: "{{ immich_project_name }}"
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/immich_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Ensure Immich stack root is root-owned
+      ansible.builtin.file:
+        path: "{{ immich_config_dir | dirname }}"
+        state: directory
+        owner: root
+        group: root
 
     - name: Construct precise infrastructure directory trees on volume3
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
-        owner: "immich"
-        group: "immich"
+        owner: "{{ immich_user }}"
+        group: "{{ immich_group }}"
         mode: "0755"
       loop:
         - "{{ immich_config_dir }}"
@@ -48,8 +71,20 @@
         name: "{{ immich_model_cache_volume }}"
       register: immich_model_cache_volume_info
 
-    - name: Initialize the new model-cache volume before deploying Immich
+    - name: Initialize the new model-cache volume before migrating ownership
       ansible.builtin.meta: flush_handlers
+
+    - name: Transfer existing Immich data ownership to the UGOS identity
+      ansible.builtin.file:
+        path: "{{ item }}"
+        owner: "{{ immich_user }}"
+        group: "{{ immich_group }}"
+        recurse: true
+      loop:
+        - "{{ immich_config_dir }}"
+        - "{{ immich_cache_dir }}"
+        - "{{ immich_postgress_config_dir }}"
+        - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
 
     - name: Bring up the Immich stack using docker compose v2
       community.docker.docker_compose_v2:
@@ -61,7 +96,7 @@
     - name: Require Immich container to list and write to the photo share
       ansible.builtin.shell:
         cmd: |
-          docker exec immich_server sh -ec '
+          docker exec --user "{{ immich_uid }}:{{ immich_gid }}" immich_server sh -ec '
             ls -A /usr/src/app/upload >/dev/null
             temporary_file=$(mktemp /usr/src/app/upload/.ansible-immich-access.XXXXXX)
             rm -f "$temporary_file"
@@ -106,23 +141,11 @@
       delegate_to: localhost
       become: false
 
-    - name: Ensure administrator access to Immich data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ immich_config_dir }}"
-          - "{{ immich_cache_dir }}"
-          - "{{ immich_postgress_config_dir }}"
-          - "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
-        storage_admin_access_traversal_paths:
-          - /volume3/@docker
-
   handlers:
     - name: Initialize Immich model-cache volume ownership
       ansible.builtin.file:
         path: "{{ immich_model_cache_volume_info.volume.Mountpoint }}"
         state: directory
-        owner: "{{ immich_uid }}"
-        group: "{{ immich_gid }}"
+        owner: "{{ immich_user }}"
+        group: "{{ immich_group }}"
         mode: "0755"

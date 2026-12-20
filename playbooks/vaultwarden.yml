@@ -33,12 +33,6 @@
             vaultwarden_user in vaultwarden_group_members.split(',')
         fail_msg: "UGOS user '{{ vaultwarden_user }}' must use '{{ vaultwarden_group }}' as its primary group or be a member of it."
 
-    - name: Stop Vaultwarden before migrating data ownership
-      community.docker.docker_compose_v2:
-        project_name: vaultwarden
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/vaultwarden_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Ensure Vaultwarden stack directory is root-owned
       ansible.builtin.file:
         path: "{{ vaultwarden_server_dir | dirname }}"
@@ -53,13 +47,6 @@
         owner: "{{ vaultwarden_user }}"
         group: "{{ vaultwarden_group }}"
         mode: '0755'
-
-    - name: Transfer existing Vaultwarden data ownership
-      ansible.builtin.file:
-        path: "{{ vaultwarden_server_dir }}"
-        owner: "{{ vaultwarden_user }}"
-        group: "{{ vaultwarden_group }}"
-        recurse: true
 
     - name: Deploy Vaultwarden stack
       community.docker.docker_compose_v2:

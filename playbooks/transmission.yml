@@ -20,35 +20,37 @@
           - transmission_rpc_password | length > 0
         fail_msg: Provide the Transmission OpenVPN and RPC credentials in group_vars/all.yml.
 
+    - name: Resolve Transmission user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ transmission_user }}"
+
+    - name: Resolve Transmission group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ transmission_group }}"
+
+    - name: Set Transmission runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        transmission_uid: "{{ ansible_facts.getent_passwd[transmission_user][1] | int }}"
+        transmission_gid: "{{ ansible_facts.getent_group[transmission_group][1] | int }}"
+        transmission_primary_gid: "{{ ansible_facts.getent_passwd[transmission_user][2] | int }}"
+
+    - name: Require Transmission user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            transmission_primary_gid == transmission_gid or
+            transmission_user in
+            (ansible_facts.getent_group[transmission_group][2] | default('')).split(',')
+        fail_msg: "UGOS user '{{ transmission_user }}' must use '{{ transmission_group }}' as its primary group or be a member of it."
+
     - name: Ensure Transmission bridge network exists
       community.docker.docker_network:
         name: "{{ transmission_network }}"
         driver: bridge
         state: present
         appends: true
-
-    - name: Ensure Transmission group exists
-      ansible.builtin.group:
-        name: "{{ transmission_group }}"
-        gid: "{{ transmission_gid }}"
-        state: present
-
-    - name: Ensure Arr group exists for download access
-      ansible.builtin.group:
-        name: "{{ arr_group }}"
-        gid: "{{ arr_gid }}"
-        state: present
-
-    - name: Ensure Transmission service user exists
-      ansible.builtin.user:
-        name: "{{ transmission_user }}"
-        uid: "{{ transmission_uid }}"
-        group: "{{ transmission_group }}"
-        system: true
-        create_home: false
-        home: /nonexistent
-        shell: /usr/sbin/nologin
-        state: present
 
     - name: Ensure Transmission stack directories exist
       ansible.builtin.file:
@@ -70,31 +72,6 @@
         group: "{{ transmission_group }}"
         mode: '0700'
 
-    - name: Grant the NAS administrator full access to Transmission data
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ transmission_stack_dir }}"
-
-    - name: Set default NAS administrator access to Transmission data
-      ansible.posix.acl:
-        path: "{{ item }}"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
-      loop:
-        - "{{ transmission_stack_dir }}"
-
     - name: Deploy Transmission stack
       community.docker.docker_compose_v2:
         project_name: transmission
@@ -102,7 +79,7 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Require Transmission and Arr containers to access downloads
+    - name: Require Transmission to write to downloads
       ansible.builtin.shell:
         cmd: |
           set -eu
@@ -111,68 +88,5 @@
             temporary_file=$(mktemp /data/.ansible-transmission-access.XXXXXX)
             rm -f "$temporary_file"
           '
-          docker exec --user "{{ arr_uid }}:{{ arr_gid }}" radarr sh -ec 'ls -A /data >/dev/null'
         executable: /bin/sh
       changed_when: false
-
-    - name: Stop Transmission before normalizing files created during startup
-      community.docker.docker_compose_v2:
-        project_name: transmission
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
-
-    - name: Restore full NAS administrator access to Transmission configuration
-      ansible.posix.acl:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-
-    - name: Restore default NAS administrator access throughout Transmission configuration
-      ansible.posix.acl:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
-
-    - name: Start Transmission after permission normalization
-      community.docker.docker_compose_v2:
-        project_name: transmission
-        state: present
-        definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
-
-    - name: Ensure Transmission config root remains writable by the administrator
-      ansible.builtin.file:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        state: directory
-        owner: "{{ transmission_user }}"
-        group: "{{ transmission_group }}"
-        mode: '0770'
-
-    - name: Restore administrator access to Transmission files created during startup
-      ansible.posix.acl:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        recursive: true
-        state: present
-        recalculate_mask: mask
-
-    - name: Restore default administrator access to Transmission directories created during startup
-      ansible.posix.acl:
-        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
-        entity: "{{ storage_admin_user }}"
-        etype: user
-        permissions: rwX
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask

@@ -120,14 +120,12 @@ srv_e81f_lan_ip: "192.168.86.3"
 srv_e81f_netbird_ip: "100.114.79.230"
 transmission_domain: "transmission.home.matthijsbos.nl"
 transmission_download_dir: "/volume3/Download"
-transmission_gid: 2001
-transmission_group: "transmission"
+transmission_group: "docker_transmission"
 transmission_network: "transmission_bridge"
 transmission_openvpn_image_version: "5.5.2"
 transmission_stack_dir: "/volume3/Docker/transmission"
 transmission_trackers_image_version: "1.9.9"
-transmission_uid: 2001
-transmission_user: "transmission"
+transmission_user: "docker_transmission"
 uptime_domain: "uptime.home.matthijsbos.nl"
 uptime_kuma_data_dir: "/volume3/Docker/uptime/uptime-kuma/data"
 uptime_kuma_gid: 2005

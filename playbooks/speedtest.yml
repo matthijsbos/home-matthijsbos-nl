@@ -36,12 +36,6 @@
             speedtest_tracker_user in speedtest_tracker_group_members.split(',')
         fail_msg: "UGOS user '{{ speedtest_tracker_user }}' must use '{{ speedtest_tracker_group }}' as its primary group or be a member of it."
 
-    - name: Stop Speedtest Tracker before migrating configuration ownership
-      community.docker.docker_compose_v2:
-        project_name: speedtest-tracker
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Ensure Speedtest Tracker stack directory is root-owned
       ansible.builtin.file:
         path: "{{ speedtest_tracker_config_dir | dirname | dirname }}"
@@ -63,13 +57,6 @@
         owner: "{{ speedtest_tracker_user }}"
         group: "{{ speedtest_tracker_group }}"
         mode: '0755'
-
-    - name: Transfer existing Speedtest Tracker configuration ownership
-      ansible.builtin.file:
-        path: "{{ speedtest_tracker_config_dir }}"
-        owner: "{{ speedtest_tracker_user }}"
-        group: "{{ speedtest_tracker_group }}"
-        recurse: true
 
     - name: Deploy Speedtest Tracker stack
       community.docker.docker_compose_v2:

@@ -42,6 +42,13 @@
         state: stopped
         definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"
 
+    - name: Ensure Speedtest Tracker stack directory is root-owned
+      ansible.builtin.file:
+        path: "{{ speedtest_tracker_config_dir | dirname | dirname }}"
+        state: directory
+        owner: root
+        group: root
+
     - name: Ensure Speedtest bridge network exists
       community.docker.docker_network:
         name: "{{ speedtest_network }}"

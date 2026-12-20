@@ -69,12 +69,10 @@ netbird_api_url: "https://api.netbird.io"
 netbird_client_dir: /volume3/Docker/netbird/netbird-client
 netbird_dns_ttl: 3600
 netbird_dns_zone_domain: "home.matthijsbos.nl"
-netbird_gid: 1002
-netbird_group: netbird
+netbird_group: docker_netbird
 netbird_image_version: "0.85.2-rootless"
 netbird_network: netbird_bridge
-netbird_uid: 999
-netbird_user: netbird
+netbird_user: docker_netbird
 npm_data_dir: "/volume3/Docker/npm/npm/data"
 npm_domain: "npm.home.matthijsbos.nl"
 npm_image_version: "2.17.1"

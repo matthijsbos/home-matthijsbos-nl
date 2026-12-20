@@ -1,32 +1,42 @@
 ---
-- name: Deploy netbird dns
-  hosts:
-    # - ugreen_nas
-    - backup_server
+- name: Deploy Netbird on UGREEN NAS
+  hosts: ugreen_nas
   gather_facts: true
   become: true
 
   tasks:
-    - name: Ensure ACL tools are installed
-      ansible.builtin.package:
-        name: acl
-        state: present
+    - name: Resolve UGOS-managed Netbird service user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ netbird_user }}"
 
-    - name: Ensure Netbird group exists
-      ansible.builtin.group:
-        name: "{{ netbird_group }}"
-        gid: "{{ netbird_gid }}"
-        state: present
+    - name: Resolve UGOS-managed Netbird service group
+      ansible.builtin.getent:
+        database: group
+        key: "{{ netbird_group }}"
 
-    - name: Ensure Netbird user exists
-      ansible.builtin.user:
-        name: "{{ netbird_user }}"
-        uid: "{{ netbird_uid }}"
-        group: "{{ netbird_group }}"
-        create_home: false
-        shell: /usr/sbin/nologin
-        system: true
-        state: present
+    - name: Set Netbird runtime IDs from UGOS
+      ansible.builtin.set_fact:
+        netbird_uid: "{{ ansible_facts.getent_passwd[netbird_user][1] | int }}"
+        netbird_gid: "{{ ansible_facts.getent_group[netbird_group][1] | int }}"
+        netbird_primary_gid: "{{ ansible_facts.getent_passwd[netbird_user][2] | int }}"
+        netbird_group_members: "{{ ansible_facts.getent_group[netbird_group][2] | default('') }}"
+
+    - name: Require UGOS Netbird user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            netbird_primary_gid == netbird_gid or
+            netbird_user in netbird_group_members.split(',')
+        fail_msg: "UGOS user '{{ netbird_user }}' must use '{{ netbird_group }}' as its primary group or be a member of it."
+
+    - name: Ensure Netbird stack root is root-owned
+      ansible.builtin.file:
+        path: "{{ netbird_client_dir | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
 
     - name: Create Netbird client deployment directory
       ansible.builtin.file:
@@ -54,10 +64,3 @@
         remove_orphans: true
         definition: "{{ lookup('ansible.builtin.template', '../templates/netbird_docker_compose.yml.j2') | from_yaml }}"
       register: netbird_compose_output
-
-    - name: Ensure administrator access to Netbird state
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ netbird_client_dir }}"

@@ -1,0 +1,221 @@
+---
+- name: Provision the NAS Kopia client account
+  hosts: backup_server
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Require a single Kopia server
+      ansible.builtin.assert:
+        that:
+          - groups['backup_server'] | length == 1
+        fail_msg: The Kopia client requires exactly one backup server.
+
+    - name: Create the Kopia credentials directory
+      ansible.builtin.file:
+        path: /etc/kopia
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Inspect the client password file
+      ansible.builtin.stat:
+        path: "/etc/kopia/{{ kopia_client_hostname }}-client-password"
+      register: kopia_client_password_file
+
+    - name: Inspect Kopia repository users
+      ansible.builtin.command:
+        argv: [docker, exec, "{{ kopia_server_hostname }}", kopia, server, users, list]
+      register: kopia_repository_users
+      changed_when: false
+      no_log: true
+
+    - name: Require the existing account password
+      ansible.builtin.assert:
+        that:
+          - >-
+            (kopia_client_username ~ '@' ~ kopia_client_hostname) not in kopia_repository_users.stdout_lines
+            or kopia_client_password_file.stat.exists
+        fail_msg: The Kopia client account already exists, but its password file is missing.
+
+    - name: Create a persistent client password
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+        dest: "/etc/kopia/{{ kopia_client_hostname }}-client-password"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+      no_log: true
+
+    - name: Read the client password
+      ansible.builtin.slurp:
+        src: "/etc/kopia/{{ kopia_client_hostname }}-client-password"
+      register: kopia_client_password_data
+      no_log: true
+
+    - name: Add the client repository user
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - "{{ kopia_server_hostname }}"
+          - kopia
+          - server
+          - users
+          - add
+          - "--user-password={{ kopia_client_password_data.content | b64decode | trim }}"
+          - "{{ kopia_client_username }}@{{ kopia_client_hostname }}"
+      when: (kopia_client_username ~ '@' ~ kopia_client_hostname) not in kopia_repository_users.stdout_lines
+      changed_when: true
+      no_log: true
+      notify: Refresh the Kopia server's repository users
+
+  handlers:
+    - name: Refresh the Kopia server's repository users
+      ansible.builtin.command:
+        argv: [docker, exec, "{{ kopia_server_hostname }}", /bin/sh, -c, "kill -HUP 1"]
+      changed_when: true
+
+- name: Deploy the NAS Kopia client
+  hosts: ugreen_nas
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Resolve the Transmission user and group
+      ansible.builtin.getent:
+        database: "{{ item.database }}"
+        key: "{{ item.key }}"
+      loop:
+        - {database: passwd, key: "{{ transmission_user }}"}
+        - {database: group, key: "{{ transmission_group }}"}
+
+    - name: Set the Kopia client runtime IDs
+      ansible.builtin.set_fact:
+        kopia_client_uid: "{{ ansible_facts.getent_passwd[transmission_user][1] | int }}"
+        kopia_client_gid: "{{ ansible_facts.getent_group[transmission_group][1] | int }}"
+
+    - name: Inspect the Transmission configuration directory
+      ansible.builtin.stat:
+        path: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+      register: kopia_client_source
+
+    - name: Require the Transmission configuration directory
+      ansible.builtin.assert:
+        that:
+          - kopia_client_source.stat.isdir | default(false)
+        fail_msg: The Transmission configuration directory must exist before deploying its backup.
+
+    - name: Create Kopia client directories
+      ansible.builtin.file:
+        path: "{{ kopia_client_dir }}/{{ item }}"
+        state: directory
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+        mode: "0700"
+      loop:
+        - config
+        - cache
+        - logs
+
+    - name: Repair permissions on existing client files
+      ansible.builtin.command:
+        argv:
+          - find
+          - "{{ kopia_client_dir }}/{{ item }}"
+          - -xdev
+          - "("
+          - "("
+          - -type
+          - d
+          - "("
+          - "!"
+          - -perm
+          - "-0700"
+          - -o
+          - -perm
+          - /0077
+          - ")"
+          - ")"
+          - -o
+          - "("
+          - -type
+          - f
+          - "("
+          - "!"
+          - -perm
+          - "-0600"
+          - -o
+          - -perm
+          - /0077
+          - ")"
+          - ")"
+          - ")"
+          - -exec
+          - chmod
+          - u+rwX,go-rwx
+          - --
+          - "{}"
+          - "+"
+          - -print
+      loop:
+        - config
+        - cache
+        - logs
+      register: kopia_client_permission_repair
+      changed_when: kopia_client_permission_repair.stdout | length > 0
+
+    - name: Inspect inherited client default ACLs
+      ansible.builtin.command:
+        argv: [getfacl, --recursive, --physical, --absolute-names, "{{ kopia_client_dir }}/{{ item }}"]
+      loop:
+        - config
+        - cache
+        - logs
+      register: kopia_client_acls
+      changed_when: false
+
+    - name: Remove inherited client default ACLs
+      ansible.builtin.command:
+        argv: [setfacl, --recursive, --physical, --remove-default, "{{ kopia_client_dir }}/{{ item.item }}"]
+      loop: "{{ kopia_client_acls.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: "'default:' in item.stdout"
+      changed_when: true
+
+    - name: Install the client password
+      ansible.builtin.copy:
+        content: "{{ hostvars[groups['backup_server'][0]].kopia_client_password_data.content | b64decode | trim }}"
+        dest: "{{ kopia_client_dir }}/config/client-password"
+        owner: "{{ transmission_user }}"
+        group: "{{ transmission_group }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Deploy the Kopia client
+      community.docker.docker_compose_v2:
+        project_name: kopia-client
+        state: present
+        pull: missing
+        definition: "{{ lookup('ansible.builtin.template', '../templates/kopia_client_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Wait for the Kopia scheduler and repository connection
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - kopia_client
+          - /bin/sh
+          - -ec
+          - |
+            tr '\000' ' ' </proc/1/cmdline | grep -q '^/bin/kopia server start '
+            export KOPIA_PASSWORD="$(cat /app/config/client-password)"
+            /bin/kopia snapshot list --disable-file-logging --disable-content-log /source/transmission >/dev/null
+      register: kopia_client_ready
+      retries: 12
+      delay: 5
+      until: kopia_client_ready.rc == 0
+      changed_when: false

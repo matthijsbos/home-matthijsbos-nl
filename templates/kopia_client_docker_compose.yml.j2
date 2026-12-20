@@ -1,0 +1,45 @@
+services:
+  kopia-client:
+    image: "kopia/kopia:{{ kopia_image_version }}"
+    container_name: kopia_client
+    hostname: "{{ kopia_client_hostname }}"
+    user: "{{ kopia_client_uid }}:{{ kopia_client_gid }}"
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Amsterdam
+    volumes:
+      - type: bind
+        source: "{{ kopia_client_dir }}/config"
+        target: /app/config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_client_dir }}/cache"
+        target: /app/cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ kopia_client_dir }}/logs"
+        target: /app/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ transmission_stack_dir }}/transmission-openvpn/config"
+        target: /source/transmission
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        export KOPIA_PASSWORD="$(cat /app/config/client-password)"
+        if [ ! -f /app/config/repository.config ]; then
+          /bin/kopia repository connect server \
+            --url={{ ('https://' ~ kopia_domain ~ ':' ~ kopia_server_port) | quote }} \
+            --override-username={{ kopia_client_username | quote }} \
+            --override-hostname={{ kopia_client_hostname | quote }} \
+            --no-persist-credentials
+        fi
+        /bin/kopia policy set /source/transmission --snapshot-interval=24h --max-parallel-file-reads=1
+        exec /bin/kopia server start --address=127.0.0.1:51515 --insecure --no-ui --no-grpc --no-control-api

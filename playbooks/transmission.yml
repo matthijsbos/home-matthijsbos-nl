@@ -77,34 +77,32 @@
         group: "{{ transmission_group }}"
         mode: '0700'
 
-    - name: Ensure download root has service ownership and setgid
-      ansible.builtin.file:
-        path: "{{ transmission_download_dir }}"
-        state: directory
-        owner: "{{ transmission_user }}"
-        group: "{{ transmission_group }}"
-        mode: '2770'
+    - name: Require UGREENOS-granted write access for Transmission
+      ansible.builtin.shell:
+        cmd: |
+          if [ -r {{ transmission_download_dir | quote }} ] &&
+             [ -w {{ transmission_download_dir | quote }} ] &&
+             [ -x {{ transmission_download_dir | quote }} ]; then
+            exit 0
+          fi
+          echo "UGREENOS must grant Transmission read/write/traverse access to {{ transmission_download_dir }}" >&2
+          exit 1
+        executable: /bin/sh
+      become_user: "{{ transmission_user }}"
+      changed_when: false
 
-    - name: Grant Arr read-only access to downloaded files
-      ansible.posix.acl:
-        path: "{{ transmission_download_dir }}"
-        entity: "{{ arr_group }}"
-        etype: group
-        permissions: r-X
-        recursive: true
-        state: present
-        recalculate_mask: mask
-
-    - name: Set default Arr read-only access to downloads
-      ansible.posix.acl:
-        path: "{{ transmission_download_dir }}"
-        entity: "{{ arr_group }}"
-        etype: group
-        permissions: r-X
-        default: true
-        recursive: true
-        state: present
-        recalculate_mask: mask
+    - name: Require UGREENOS-granted read access for Arr
+      ansible.builtin.shell:
+        cmd: |
+          if [ -r {{ transmission_download_dir | quote }} ] &&
+             [ -x {{ transmission_download_dir | quote }} ]; then
+            exit 0
+          fi
+          echo "UGREENOS must grant Arr read/traverse access to {{ transmission_download_dir }}" >&2
+          exit 1
+        executable: /bin/sh
+      become_user: "{{ arr_user }}"
+      changed_when: false
 
     - name: Grant the NAS administrator full access to Transmission data
       ansible.posix.acl:
@@ -117,7 +115,6 @@
         recalculate_mask: mask
       loop:
         - "{{ transmission_stack_dir }}"
-        - "{{ transmission_download_dir }}"
 
     - name: Set default NAS administrator access to Transmission data
       ansible.posix.acl:
@@ -131,7 +128,6 @@
         recalculate_mask: mask
       loop:
         - "{{ transmission_stack_dir }}"
-        - "{{ transmission_download_dir }}"
 
     - name: Deploy Transmission stack
       community.docker.docker_compose_v2:

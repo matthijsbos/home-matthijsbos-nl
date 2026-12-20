@@ -14,6 +14,7 @@ services:
       UMASK_SET: "007"
       OPENVPN_PROVIDER: PIA
       OPENVPN_CONFIG: netherlands
+      OPENVPN_OPTS: "--pull-filter ignore route-ipv6"
       OPENVPN_USERNAME: {{ transmission_openvpn_username | to_json }}
       OPENVPN_PASSWORD: {{ transmission_openvpn_password | to_json }}
       LOCAL_NETWORK: "192.168.86.0/24,172.16.0.0/12,172.17.0.0/16"
@@ -37,6 +38,9 @@ services:
     image: telnetdoogie/transmission-trackers:latest
     container_name: transmission-trackers
     user: "{{ transmission_uid }}:{{ transmission_gid }}"
+    depends_on:
+      transmission-openvpn:
+        condition: service_healthy
     environment:
       TRANSMISSION_HOST: transmission
       TRANSMISSION_PORT: "9091"

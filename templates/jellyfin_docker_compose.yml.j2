@@ -43,4 +43,5 @@ volumes:
 
 networks:
   "{{ jellyfin_network }}":
-    external: true
+    name: "{{ jellyfin_network }}"
+    driver: bridge

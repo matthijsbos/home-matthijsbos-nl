@@ -51,13 +51,6 @@
           - cloudflare_tunnel_token | length > 0
         fail_msg: Provide the Cloudflare tunnel token in group_vars/all.yml.
 
-    - name: Ensure Jellyfin bridge network exists
-      community.docker.docker_network:
-        name: "{{ jellyfin_network }}"
-        driver: bridge
-        state: present
-        appends: true
-
     - name: Create the Jellyfin cache volume when absent
       community.docker.docker_volume:
         name: "{{ jellyfin_cache_volume }}"

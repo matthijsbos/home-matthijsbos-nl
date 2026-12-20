@@ -66,39 +66,11 @@
         executable: /bin/sh
       changed_when: false
 
-    - name: Fetch NPM API token
-      nils_ost.proxymanager.token:
-        host: "{{ npm_domain }}"
-        port: 443
-        protocol: "https"
-        user: "{{ npm_user }}"
-        password: "{{ npm_password }}"
-      register: npm_auth
-      delegate_to: localhost
-      become: false
-
-    - name: Get certificate refernce
-      nils_ost.proxymanager.certificate:
-        url: "{{ npm_auth.url }}"
-        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
-        domain_name: "{{ vaultwarden_certificate_domain }}"
-        provider: 'other'
-        state: present
-      delegate_to: localhost
-      become: false
-      register: certificate
-
-    - name: Configure Proxy Host in Existing NPM
-      nils_ost.proxymanager.proxy:
-        url: "{{ npm_auth.url }}"
-        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
-        domain_name: "{{ vaultwarden_domain }}"
-        forward_scheme: "http"
-        forward_host: "{{ vaultwarden_server_hostname }}"
-        forward_port: 80
-        allow_websockets: true
-        block_exploits: true
-        certificate_id: "{{ certificate.item.id }}"
-        state: present
-      delegate_to: localhost
-      become: false
+    - name: Configure Vaultwarden proxy in NPM
+      ansible.builtin.include_role:
+        name: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "{{ vaultwarden_certificate_domain }}"
+        npm_proxy_domain: "{{ vaultwarden_domain }}"
+        npm_proxy_forward_host: "{{ vaultwarden_server_hostname }}"
+        npm_proxy_forward_port: 80

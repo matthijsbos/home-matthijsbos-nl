@@ -34,12 +34,10 @@ services:
       - |
         umask 077
         export KOPIA_PASSWORD="$(cat /app/config/client-password)"
-        if [ ! -f /app/config/repository.config ]; then
-          /bin/kopia repository connect server \
-            --url={{ ('https://' ~ kopia_domain ~ ':' ~ kopia_server_port) | quote }} \
-            --override-username={{ kopia_client_username | quote }} \
-            --override-hostname={{ kopia_client_hostname | quote }} \
-            --no-persist-credentials
-        fi
+        /bin/kopia repository connect server \
+          --url={{ ('https://' ~ kopia_domain ~ ':' ~ kopia_server_port) | quote }} \
+          --override-username={{ kopia_client_username | quote }} \
+          --override-hostname={{ kopia_client_hostname | quote }} \
+          --no-persist-credentials
         /bin/kopia policy set /source/transmission --snapshot-interval=24h --max-parallel-file-reads=1
         exec /bin/kopia server start --address=127.0.0.1:51515 --insecure --no-ui --no-grpc --no-control-api

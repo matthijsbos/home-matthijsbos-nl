@@ -96,11 +96,9 @@ sonarr_image_version: "4.0.20"
 speedtest_domain: "speedtest.home.matthijsbos.nl"
 speedtest_network: "speedtest_bridge"
 speedtest_tracker_config_dir: "/volume3/Docker/speedtest/speedtest-tracker/config"
-speedtest_tracker_gid: 1508
-speedtest_tracker_group: speedtest_tracker
+speedtest_tracker_group: docker_speedtest
 speedtest_tracker_image_version: "1.15.3"
-speedtest_tracker_uid: 987
-speedtest_tracker_user: speedtest_tracker
+speedtest_tracker_user: docker_speedtest
 srv_1d86_domain: "srv-1d86.home.matthijsbos.nl"
 srv_1d86_ip: "192.168.86.2"
 srv_9698_domain: "srv-9698.home.matthijsbos.nl"

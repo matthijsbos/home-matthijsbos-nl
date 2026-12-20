@@ -11,28 +11,43 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Resolve Speedtest Tracker user from UGOS
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ speedtest_tracker_user }}"
+
+    - name: Resolve Speedtest Tracker group from UGOS
+      ansible.builtin.getent:
+        database: group
+        key: "{{ speedtest_tracker_group }}"
+
+    - name: Set Speedtest Tracker runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        speedtest_tracker_uid: "{{ ansible_facts.getent_passwd[speedtest_tracker_user][1] | int }}"
+        speedtest_tracker_gid: "{{ ansible_facts.getent_group[speedtest_tracker_group][1] | int }}"
+        speedtest_tracker_primary_gid: "{{ ansible_facts.getent_passwd[speedtest_tracker_user][2] | int }}"
+        speedtest_tracker_group_members: "{{ ansible_facts.getent_group[speedtest_tracker_group][2] | default('') }}"
+
+    - name: Require Speedtest Tracker user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - >-
+            speedtest_tracker_primary_gid == speedtest_tracker_gid or
+            speedtest_tracker_user in speedtest_tracker_group_members.split(',')
+        fail_msg: "UGOS user '{{ speedtest_tracker_user }}' must use '{{ speedtest_tracker_group }}' as its primary group or be a member of it."
+
+    - name: Stop Speedtest Tracker before migrating configuration ownership
+      community.docker.docker_compose_v2:
+        project_name: speedtest-tracker
+        state: stopped
+        definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"
+
     - name: Ensure Speedtest bridge network exists
       community.docker.docker_network:
         name: "{{ speedtest_network }}"
         driver: bridge
         state: present
         appends: true
-
-    - name: Ensure Speedtest Tracker group exists
-      ansible.builtin.group:
-        name: "{{ speedtest_tracker_group }}"
-        gid: "{{ speedtest_tracker_gid }}"
-        state: present
-
-    - name: Ensure Speedtest Tracker user exists
-      ansible.builtin.user:
-        name: "{{ speedtest_tracker_user }}"
-        uid: "{{ speedtest_tracker_uid }}"
-        group: "{{ speedtest_tracker_group }}"
-        create_home: false
-        shell: /usr/sbin/nologin
-        system: true
-        state: present
 
     - name: Create Speedtest Tracker configuration directory
       ansible.builtin.file:
@@ -42,6 +57,13 @@
         group: "{{ speedtest_tracker_group }}"
         mode: '0755'
 
+    - name: Transfer existing Speedtest Tracker configuration ownership
+      ansible.builtin.file:
+        path: "{{ speedtest_tracker_config_dir }}"
+        owner: "{{ speedtest_tracker_user }}"
+        group: "{{ speedtest_tracker_group }}"
+        recurse: true
+
     - name: Deploy Speedtest Tracker stack
       community.docker.docker_compose_v2:
         project_name: speedtest-tracker
@@ -49,9 +71,13 @@
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/speedtest_docker_compose.yml.j2') | from_yaml }}"
 
-    - name: Ensure administrator access to Speedtest Tracker data
-      ansible.builtin.include_role:
-        name: storage_admin_access
-      vars:
-        storage_admin_access_paths:
-          - "{{ speedtest_tracker_config_dir }}"
+    - name: Require Speedtest Tracker to write to its configuration
+      ansible.builtin.shell:
+        cmd: |
+          docker exec --user "{{ speedtest_tracker_uid }}:{{ speedtest_tracker_gid }}" speedtest-tracker sh -ec '
+            ls -A /config >/dev/null
+            temporary_file=$(mktemp /config/.ansible-speedtest-access.XXXXXX)
+            rm -f "$temporary_file"
+          '
+        executable: /bin/sh
+      changed_when: false

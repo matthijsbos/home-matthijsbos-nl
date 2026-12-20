@@ -58,12 +58,6 @@
         state: present
         appends: true
 
-    - name: Stop Jellyfin before migrating configuration ownership
-      community.docker.docker_compose_v2:
-        project_name: jellyfin
-        state: stopped
-        definition: "{{ lookup('ansible.builtin.template', '../templates/jellyfin_docker_compose.yml.j2') | from_yaml }}"
-
     - name: Create the Jellyfin cache volume when absent
       community.docker.docker_volume:
         name: "{{ jellyfin_cache_volume }}"
@@ -96,20 +90,6 @@
         owner: "{{ jellyfin_user }}"
         group: "{{ jellyfin_group }}"
         mode: '0700'
-
-    - name: Transfer existing Jellyfin configuration ownership to the UGOS identity
-      ansible.builtin.file:
-        path: "{{ jellyfin_stack_dir }}/jellyfin/config"
-        owner: "{{ jellyfin_user }}"
-        group: "{{ jellyfin_group }}"
-        recurse: true
-
-    - name: Transfer existing Jellyfin cache ownership to the UGOS identity
-      ansible.builtin.file:
-        path: "{{ jellyfin_cache_volume_info.volume.Mountpoint }}"
-        owner: "{{ jellyfin_user }}"
-        group: "{{ jellyfin_group }}"
-        recurse: true
 
     - name: Deploy Jellyfin and Cloudflare tunnel stack
       community.docker.docker_compose_v2:

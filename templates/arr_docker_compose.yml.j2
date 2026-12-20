@@ -114,6 +114,7 @@ services:
 
 networks:
   "{{ arr_network }}":
-    external: true
+    name: "{{ arr_network }}"
+    driver: bridge
   "{{ transmission_network }}":
     external: true

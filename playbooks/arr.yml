@@ -55,16 +55,6 @@
             arr_user in (ansible_facts.getent_group[arr_group][2] | default('')).split(',')
         fail_msg: "UGOS user '{{ arr_user }}' must use '{{ arr_group }}' as its primary group or be a member of it."
 
-    - name: Ensure Arr and Transmission bridge networks exist
-      community.docker.docker_network:
-        name: "{{ item }}"
-        driver: bridge
-        state: present
-        appends: true
-      loop:
-        - "{{ arr_network }}"
-        - "{{ transmission_network }}"
-
     - name: Ensure Arr stack and container directories exist
       ansible.builtin.file:
         path: "{{ item }}"

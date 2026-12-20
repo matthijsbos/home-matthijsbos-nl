@@ -1,21 +1,21 @@
 services:
   netbird-client:
-    image: netbirdio/netbird:0.85.2-rootless
+    image: "netbirdio/netbird:{{ netbird_image_version }}"
     container_name: netbird-client
     restart: unless-stopped
     user: "{{ netbird_uid }}:{{ netbird_gid }}"
     environment:
-      - NB_SETUP_KEY={{ netbird_setup_key }}
-      - NB_HOSTNAME={{ ansible_hostname }}
-      - HOME=/var/lib/netbird
-      - XDG_CONFIG_HOME=/var/lib/netbird/.config
+      NB_SETUP_KEY: {{ netbird_setup_key | to_json }}
+      NB_HOSTNAME: {{ ansible_hostname | to_json }}
+      HOME: /var/lib/netbird
+      XDG_CONFIG_HOME: /var/lib/netbird/.config
     volumes:
       - "{{ netbird_client_dir }}:/var/lib/netbird"
     networks:
       - "{{ netbird_network }}"
 
   netbird-traffic-bridge:
-    image: alpine/socat:latest
+    image: "alpine/socat:{{ socat_image_version }}"
     user: "{{ netbird_uid }}:{{ netbird_gid }}"
     cap_add:
       - NET_BIND_SERVICE

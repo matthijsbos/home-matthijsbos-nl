@@ -93,42 +93,14 @@
         executable: /bin/sh
       changed_when: false
 
-    - name: Fetch NPM API token
-      nils_ost.proxymanager.token:
-        host: "{{ npm_domain }}"
-        port: 443
-        protocol: "https"
-        user: "{{ npm_user }}"
-        password: "{{ npm_password }}"
-      register: npm_auth
-      delegate_to: localhost
-      become: false
-
-    - name: Get certificate reference
-      nils_ost.proxymanager.certificate:
-        url: "{{ npm_auth.url }}"
-        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
-        domain_name: "{{ immich_certificate_domain }}"
-        provider: "other"
-        state: present
-      delegate_to: localhost
-      become: false
-      register: certificate
-
-    - name: Configure Proxy Host in Existing NPM
-      nils_ost.proxymanager.proxy:
-        url: "{{ npm_auth.url }}"
-        token: "{{ npm_auth.token | default(npm_auth.item.token | default('')) }}"
-        domain_name: "{{ immich_domain }}"
-        forward_scheme: "http"
-        forward_host: "{{ immich_server_hostname }}"
-        forward_port: "{{ immich_server_port }}"
-        allow_websockets: true
-        block_exploits: true
-        certificate_id: "{{ certificate.item.id }}"
-        state: present
-      delegate_to: localhost
-      become: false
+    - name: Configure Immich proxy in NPM
+      ansible.builtin.include_role:
+        name: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "{{ immich_certificate_domain }}"
+        npm_proxy_domain: "{{ immich_domain }}"
+        npm_proxy_forward_host: "{{ immich_server_hostname }}"
+        npm_proxy_forward_port: "{{ immich_server_port }}"
 
   handlers:
     - name: Initialize Immich model-cache volume ownership

@@ -1,0 +1,37 @@
+---
+- name: Fetch NPM API token
+  nils_ost.proxymanager.token:
+    host: "{{ npm_domain }}"
+    port: 443
+    protocol: "https"
+    user: "{{ npm_user }}"
+    password: "{{ npm_password }}"
+  register: npm_proxy_auth
+  delegate_to: localhost
+  become: false
+
+- name: Ensure NPM certificate exists
+  nils_ost.proxymanager.certificate:
+    url: "{{ npm_proxy_auth.url }}"
+    token: "{{ npm_proxy_auth.token | default(npm_proxy_auth.item.token | default('')) }}"
+    domain_name: "{{ npm_proxy_certificate_domain }}"
+    provider: "other"
+    state: present
+  register: npm_proxy_certificate
+  delegate_to: localhost
+  become: false
+
+- name: Ensure NPM proxy host exists
+  nils_ost.proxymanager.proxy:
+    url: "{{ npm_proxy_auth.url }}"
+    token: "{{ npm_proxy_auth.token | default(npm_proxy_auth.item.token | default('')) }}"
+    domain_name: "{{ npm_proxy_domain }}"
+    forward_scheme: "http"
+    forward_host: "{{ npm_proxy_forward_host }}"
+    forward_port: "{{ npm_proxy_forward_port }}"
+    allow_websockets: true
+    block_exploits: true
+    certificate_id: "{{ npm_proxy_certificate.item.id }}"
+    state: present
+  delegate_to: localhost
+  become: false

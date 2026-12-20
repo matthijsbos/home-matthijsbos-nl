@@ -1,14 +1,14 @@
 services:
   speedtest-tracker:
-    image: lscr.io/linuxserver/speedtest-tracker:latest
+    image: "lscr.io/linuxserver/speedtest-tracker:{{ speedtest_tracker_image_version }}"
     container_name: speedtest-tracker
     environment:
-      - PUID={{ speedtest_tracker_uid }}
-      - PGID={{ speedtest_tracker_gid }}
-      - TZ=Europe/Amsterdam
-      - APP_KEY=base64:o6H+C5moKLoNbuTaRzAQ+N1BencJqamOIA1TRmVnitg=
-      - SPEEDTEST_SCHEDULE=0 * * * *
-      - PRUNE_RESULTS_OLDER_THAN=30
+      PUID: "{{ speedtest_tracker_uid }}"
+      PGID: "{{ speedtest_tracker_gid }}"
+      TZ: Europe/Amsterdam
+      APP_KEY: "base64:o6H+C5moKLoNbuTaRzAQ+N1BencJqamOIA1TRmVnitg="
+      SPEEDTEST_SCHEDULE: "0 * * * *"
+      PRUNE_RESULTS_OLDER_THAN: "30"
     volumes:
       - "{{ speedtest_tracker_config_dir }}:/config"
     ports:

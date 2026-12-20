@@ -19,4 +19,5 @@ services:
 
 networks:
   "{{ speedtest_network }}":
-    external: true
+    name: "{{ speedtest_network }}"
+    driver: bridge

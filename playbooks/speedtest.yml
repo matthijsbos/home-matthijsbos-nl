@@ -43,13 +43,6 @@
         owner: root
         group: root
 
-    - name: Ensure Speedtest bridge network exists
-      community.docker.docker_network:
-        name: "{{ speedtest_network }}"
-        driver: bridge
-        state: present
-        appends: true
-
     - name: Create Speedtest Tracker configuration directory
       ansible.builtin.file:
         path: "{{ speedtest_tracker_config_dir }}"

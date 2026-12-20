@@ -77,33 +77,6 @@
         group: "{{ transmission_group }}"
         mode: '0700'
 
-    - name: Require UGREENOS-granted write access for Transmission
-      ansible.builtin.shell:
-        cmd: |
-          if [ -r {{ transmission_download_dir | quote }} ] &&
-             [ -w {{ transmission_download_dir | quote }} ] &&
-             [ -x {{ transmission_download_dir | quote }} ]; then
-            exit 0
-          fi
-          echo "UGREENOS must grant Transmission read/write/traverse access to {{ transmission_download_dir }}" >&2
-          exit 1
-        executable: /bin/sh
-      become_user: "{{ transmission_user }}"
-      changed_when: false
-
-    - name: Require UGREENOS-granted read access for Arr
-      ansible.builtin.shell:
-        cmd: |
-          if [ -r {{ transmission_download_dir | quote }} ] &&
-             [ -x {{ transmission_download_dir | quote }} ]; then
-            exit 0
-          fi
-          echo "UGREENOS must grant Arr read/traverse access to {{ transmission_download_dir }}" >&2
-          exit 1
-        executable: /bin/sh
-      become_user: "{{ arr_user }}"
-      changed_when: false
-
     - name: Grant the NAS administrator full access to Transmission data
       ansible.posix.acl:
         path: "{{ item }}"
@@ -135,6 +108,19 @@
         state: present
         pull: always
         definition: "{{ lookup('ansible.builtin.template', '../templates/transmission_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Require Transmission and Arr containers to access downloads
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          docker exec --user "{{ transmission_uid }}:{{ transmission_gid }}" transmission sh -ec '
+            ls -A /data >/dev/null
+            temporary_file=$(mktemp /data/.ansible-transmission-access.XXXXXX)
+            rm -f "$temporary_file"
+          '
+          docker exec --user "{{ arr_uid }}:{{ arr_gid }}" radarr sh -ec 'ls -A /data >/dev/null'
+        executable: /bin/sh
+      changed_when: false
 
     - name: Stop Transmission before normalizing files created during startup
       community.docker.docker_compose_v2:

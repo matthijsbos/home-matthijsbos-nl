@@ -53,4 +53,5 @@ services:
 
 networks:
   "{{ transmission_network }}":
-    external: true
+    name: "{{ transmission_network }}"
+    driver: bridge

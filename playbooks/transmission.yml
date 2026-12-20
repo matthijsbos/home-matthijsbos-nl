@@ -45,13 +45,6 @@
             (ansible_facts.getent_group[transmission_group][2] | default('')).split(',')
         fail_msg: "UGOS user '{{ transmission_user }}' must use '{{ transmission_group }}' as its primary group or be a member of it."
 
-    - name: Ensure Transmission bridge network exists
-      community.docker.docker_network:
-        name: "{{ transmission_network }}"
-        driver: bridge
-        state: present
-        appends: true
-
     - name: Ensure Transmission stack directories exist
       ansible.builtin.file:
         path: "{{ item }}"

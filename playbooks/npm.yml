@@ -37,22 +37,6 @@
             npm_service_user in npm_service_group_members.split(',')
         fail_msg: "UGOS user '{{ npm_service_user }}' must use '{{ npm_service_group }}' as its primary group or be a member of it."
 
-    - name: Ensure NPM service bridge networks exist
-      community.docker.docker_network:
-        name: "{{ item }}"
-        driver: bridge
-        state: present
-        appends: true
-      loop:
-        - "{{ arr_network }}"
-        - "{{ transmission_network }}"
-        - "{{ uptime_network }}"
-        - "{{ speedtest_network }}"
-        - "{{ jellyfin_network }}"
-        - "{{ vaultwarden_network }}"
-        - "{{ immich_network }}"
-        - "{{ netbird_network }}"
-
     - name: Create NPM data directories
       ansible.builtin.file:
         path: "{{ item }}"

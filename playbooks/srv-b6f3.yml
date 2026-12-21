@@ -19,6 +19,7 @@
       - "{{ ansible_user }}"
     docker_install_compose: false
     docker_compose_package: docker-compose-plugin
+    backup_mount_options: "defaults,noatime,data=journal,barrier=1,commit=15,errors=remount-ro,nofail,x-systemd.device-bound=1"
   roles:
     - role: geerlingguy.docker
   tasks:
@@ -57,52 +58,283 @@
         path: "{{ srv_b6f3_mount_point }}"
         state: directory
         mode: "0755"
-
-
     - name: Configure resilient mount in /etc/fstab and mount filesystem
       ansible.posix.mount:
         path: "{{ srv_b6f3_mount_point }}"
         src: "UUID={{ blkid_out.stdout.strip() }}"
         fstype: ext4
-        opts: "defaults,noatime,data=journal,barrier=1,commit=15,errors=remount-ro,nofail"
+        opts: "{{ backup_mount_options }}"
         state: mounted
 
-    - name: Check if swapfile already exists
-      ansible.builtin.stat:
-        path: "{{ srv_b6f3_mount_point }}/swapfile"
-      register: swap_stat
+    - name: Configure backup server swap
+      tags: backup_swap
+      block:
+        - name: Create the internal swap directory
+          ansible.builtin.file:
+            path: /var/lib/kopia-swap
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
 
-    - name: Create 2 GB power-stable swapfile on HDD
-      ansible.builtin.command:
-        cmd: "fallocate -l {{ srv_b6f3_swap_size_mb }}M {{ srv_b6f3_mount_point }}/swapfile"
-      when: not swap_stat.stat.exists
-      changed_when: true
+        - name: Identify the root filesystem
+          ansible.builtin.command:
+            argv: [findmnt, --noheadings, --output, SOURCE, --target, /]
+          register: backup_root_filesystem
+          changed_when: false
 
-    - name: Set secure permissions on swapfile
-      ansible.builtin.file:
-        path: "{{ srv_b6f3_mount_point }}/swapfile"
-        owner: root
-        group: root
-        mode: "0600"
+        - name: Identify the internal swap filesystem
+          ansible.builtin.command:
+            argv: [findmnt, --noheadings, --output, SOURCE, --target, /var/lib/kopia-swap]
+          register: backup_swap_filesystem
+          changed_when: false
 
-    - name: Initialize swap filesystem
-      ansible.builtin.command:
-        cmd: "mkswap {{ srv_b6f3_mount_point }}/swapfile"
-      when: not swap_stat.stat.exists
-      changed_when: true
+        - name: Require swap to be on the root filesystem
+          ansible.builtin.assert:
+            that:
+              - backup_swap_filesystem.stdout | trim == backup_root_filesystem.stdout | trim
+            fail_msg: The internal swap directory must be on the root filesystem.
 
-    - name: Enable swap in fstab
-      ansible.posix.mount:
-        path: none
-        src: "{{ srv_b6f3_mount_point }}/swapfile"
-        fstype: swap
-        opts: "sw,nofail"
-        state: present
+        - name: Inspect the internal swapfile
+          ansible.builtin.stat:
+            path: /var/lib/kopia-swap/swapfile
+          register: backup_internal_swap
 
-    - name: Activate swap immediately
-      ansible.builtin.command:
-        cmd: "swapon -a"
-      changed_when: false
+        - name: Allocate the internal swapfile
+          ansible.builtin.command:
+            argv: [fallocate, -l, "{{ srv_b6f3_swap_size_mb }}M", /var/lib/kopia-swap/swapfile]
+          when: not backup_internal_swap.stat.exists
+          changed_when: true
+
+        - name: Secure the internal swapfile
+          ansible.builtin.file:
+            path: /var/lib/kopia-swap/swapfile
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Initialize the new internal swapfile
+          ansible.builtin.command:
+            argv: [mkswap, /var/lib/kopia-swap/swapfile]
+          when: not backup_internal_swap.stat.exists
+          changed_when: true
+
+        - name: Verify the internal swapfile
+          ansible.builtin.command:
+            argv: [blkid, -p, -s, TYPE, -o, value, /var/lib/kopia-swap/swapfile]
+          register: backup_internal_swap_type
+          changed_when: false
+          failed_when: backup_internal_swap_type.stdout | trim != 'swap'
+
+        - name: Persist the internal swapfile
+          ansible.builtin.lineinfile:
+            path: /etc/fstab
+            regexp: '^/var/lib/kopia-swap/swapfile\s'
+            line: "/var/lib/kopia-swap/swapfile none swap sw,nofail 0 0"
+
+        - name: Inspect active swap
+          ansible.builtin.command:
+            argv: [cat, /proc/swaps]
+          register: backup_active_swap
+          changed_when: false
+
+        - name: Activate internal swap before disabling USB swap
+          ansible.builtin.command:
+            argv: [swapon, /var/lib/kopia-swap/swapfile]
+          when: "'/var/lib/kopia-swap/swapfile' not in (backup_active_swap.stdout_lines | map('split') | map('first') | list)"
+          changed_when: true
+
+        - name: Disable swap on the backup disk
+          ansible.builtin.command:
+            argv: [swapoff, "{{ srv_b6f3_mount_point }}/swapfile"]
+          when: "(srv_b6f3_mount_point ~ '/swapfile') in (backup_active_swap.stdout_lines | map('split') | map('first') | list)"
+          changed_when: true
+
+        - name: Remove the USB swapfile from fstab
+          ansible.builtin.lineinfile:
+            path: /etc/fstab
+            regexp: '^{{ (srv_b6f3_mount_point ~ "/swapfile") | regex_escape }}\s'
+            state: absent
+
+    - name: Protect Kopia against backup disk disconnection
+      tags: backup_storage
+      block:
+        - name: Read the backup disk UUID
+          ansible.builtin.command:
+            argv: [blkid, -s, UUID, -o, value, "{{ srv_b6f3_target_partition }}"]
+          register: backup_storage_uuid
+          changed_when: false
+
+        - name: Read the mounted backup filesystem UUID
+          ansible.builtin.command:
+            argv: [findmnt, --noheadings, --output, UUID, --mountpoint, "{{ srv_b6f3_mount_point }}"]
+          register: backup_mounted_uuid
+          changed_when: false
+
+        - name: Require the correct backup filesystem before configuring recovery
+          ansible.builtin.assert:
+            that:
+              - backup_storage_uuid.stdout | trim | length > 0
+              - backup_storage_uuid.stdout | trim == backup_mounted_uuid.stdout | trim
+            fail_msg: The configured backup disk must be mounted before enabling recovery.
+
+        - name: Bind the backup mount to its device
+          ansible.posix.mount:
+            path: "{{ srv_b6f3_mount_point }}"
+            src: "UUID={{ backup_storage_uuid.stdout | trim }}"
+            fstype: ext4
+            opts: "{{ backup_mount_options }}"
+            state: present
+
+        - name: Install the backup storage guard
+          ansible.builtin.copy:
+            dest: /usr/local/sbin/kopia-storage-guard
+            owner: root
+            group: root
+            mode: "0755"
+            content: |
+              #!/bin/sh
+              set -eu
+              disk={{ srv_b6f3_target_partition | quote }}
+              mountpoint={{ srv_b6f3_mount_point | quote }}
+              repository={{ kopia_repository_dir | quote }}
+              server={{ kopia_server_hostname | quote }}
+              certificate=kopia_dnsrobocert
+              problem=
+
+              if [ ! -b "$disk" ]; then
+                problem="Backup disk is unavailable."
+              elif ! mountpoint -q "$mountpoint" && ! timeout 15 mount "$mountpoint"; then
+                problem="Backup filesystem could not be mounted."
+              fi
+
+              if [ -z "$problem" ]; then
+                disk_uuid=$(timeout 5 blkid -p -s UUID -o value "$disk") || problem="Cannot read backup disk UUID."
+                mounted_uuid=$(findmnt -n -o UUID --mountpoint "$mountpoint") || problem="Backup filesystem is not mounted."
+                if [ -z "$problem" ] && { [ -z "$disk_uuid" ] || [ "$disk_uuid" != "$mounted_uuid" ]; }; then
+                  problem="The mounted filesystem is not the configured backup disk."
+                fi
+              fi
+
+              if [ -z "$problem" ]; then
+                options=$(findmnt -n -o OPTIONS --mountpoint "$mountpoint") || problem="Backup filesystem is not mounted."
+                if [ -z "$problem" ]; then
+                  case ",$options," in
+                    *,rw,*) ;;
+                    *) problem="Backup filesystem is not writable." ;;
+                  esac
+                fi
+              fi
+
+              containers=$(docker ps -a --format '{% raw %}{{.Names}}{% endraw %}')
+              if [ -z "$problem" ]; then
+                marker="$repository/kopia.repository"
+                if [ ! -f "$marker" ]; then
+                  marker="$repository/kopia.repository.f"
+                fi
+                if [ -f "$marker" ] || printf '%s\n' "$containers" | grep -Fxq -- "$server" ||
+                   printf '%s\n' "$containers" | grep -Fxq -- "$certificate"; then
+                  if ! timeout 5 dd if="$marker" of=/dev/null iflag=direct bs=4096 count=1 status=none; then
+                    problem="Backup repository cannot be read from disk."
+                  fi
+                fi
+              fi
+
+              if [ -n "$problem" ]; then
+                for container in "$server" "$certificate"; do
+                  if printf '%s\n' "$containers" | grep -Fxq -- "$container"; then
+                    running=$(docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' "$container")
+                    if [ "$running" = true ]; then
+                      timeout 15 docker stop --timeout 5 "$container"
+                    fi
+                  fi
+                done
+                echo "$problem" >&2
+                exit 1
+              fi
+
+              for container in "$certificate" "$server"; do
+                if printf '%s\n' "$containers" | grep -Fxq -- "$container"; then
+                  running=$(docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' "$container")
+                  if [ "$running" = false ]; then
+                    timeout 15 docker start "$container"
+                  fi
+                fi
+              done
+
+        - name: Configure the backup storage guard service
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/kopia-storage-guard.service
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=Stop Kopia when its backup disk is unavailable
+              Requires=docker.service
+              After=docker.service
+
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/sbin/kopia-storage-guard
+              TimeoutStartSec=60
+
+        - name: Configure the backup storage guard timer
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/kopia-storage-guard.timer
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=Monitor the Kopia backup disk
+
+              [Timer]
+              OnBootSec=5s
+              OnUnitInactiveSec=15s
+              AccuracySec=1s
+
+              [Install]
+              WantedBy=timers.target
+
+        - name: List existing containers
+          ansible.builtin.command:
+            argv: [docker, ps, -a, --format, "{% raw %}{{.Names}}{% endraw %}"]
+          register: backup_container_names
+          changed_when: false
+
+        - name: Inspect Kopia container restart policies
+          ansible.builtin.command:
+            argv: [docker, inspect, --format, "{% raw %}{{.HostConfig.RestartPolicy.Name}}{% endraw %}", "{{ item }}"]
+          loop:
+            - "{{ kopia_server_hostname }}"
+            - kopia_dnsrobocert
+          when: item in backup_container_names.stdout_lines
+          register: backup_container_restart
+          changed_when: false
+
+        - name: Let the storage guard manage Kopia container restarts
+          ansible.builtin.command:
+            argv: [docker, update, --restart=no, "{{ item.item }}"]
+          loop: "{{ backup_container_restart.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when:
+            - not item.skipped | default(false)
+            - item.stdout | trim != 'no'
+          changed_when: true
+
+        - name: Enable the backup storage guard
+          ansible.builtin.systemd_service:
+            name: kopia-storage-guard.timer
+            daemon_reload: true
+            enabled: true
+            state: started
+
+        - name: Check backup storage immediately
+          ansible.builtin.command:
+            argv: [/usr/local/sbin/kopia-storage-guard]
+          changed_when: false
 
     - name: Disable default Raspberry Pi OS dphys-swapfile to avoid thrashing
       ansible.builtin.systemd:

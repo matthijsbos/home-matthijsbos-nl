@@ -5,7 +5,7 @@ services:
     hostname: "{{ kopia_server_hostname }}"
     image: "kopia/kopia:{{ kopia_image_version }}"
     user: "{{ kopia_uid }}:{{ kopia_gid }}"
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       dnsrobocert:
         condition: service_started
@@ -67,7 +67,7 @@ services:
   dnsrobocert:
     container_name: kopia_dnsrobocert
     image: "adferrand/dnsrobocert:{{ kopia_dnsrobocert_image_version }}"
-    restart: unless-stopped
+    restart: "no"
     environment:
       TIMEZONE: "{{ kopia_timezone | default('Europe/Amsterdam') }}"
     volumes:

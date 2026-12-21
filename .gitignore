@@ -5,6 +5,7 @@
 vault_password_file
 *.vault_pass.txt
 *.log
+.age-key.txt
 
 # Python
 __pycache__/

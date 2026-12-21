@@ -17,7 +17,8 @@ Pingvin stack and sets its data tree to private service-user ownership.
    (for example using a DNS challenge). The existing NPM Ansible role looks up
    an existing certificate; it does not create one for Cloudflare.
 3. Supply `PINGVIN_CLOUDFLARE_ACCOUNT_ID` and `PINGVIN_CLOUDFLARE_API_TOKEN`
-   to Ansible on the controller, or use the corresponding Ansible variables.
+   to Ansible on the controller, or use the corresponding encrypted Ansible
+   variables described in [Secrets with SOPS and age](secrets.md).
    The zone ID is discovered automatically; set `PINGVIN_CLOUDFLARE_ZONE_ID`
    or `pingvin_cloudflare_zone_id` to override it. The token needs
    Cloudflare Tunnel Edit for the account and DNS Edit for the zone. Store it
@@ -27,18 +28,18 @@ Pingvin stack and sets its data tree to private service-user ownership.
    `PINGVIN_ADMIN_EMAIL` and `PINGVIN_ADMIN_PASSWORD` (at least 16 characters)
    through the controller environment. Keep the password secret.
 
-Alternatively, supply an encrypted Ansible Vault file with the extra variables
-`pingvin_cloudflare_account_id`, `pingvin_cloudflare_api_token`,
-`pingvin_admin_username`, `pingvin_admin_email` and `pingvin_admin_password`,
-using `--extra-vars @/path/to/vault.yml`. The
-vault password must be supplied securely using your usual Ansible workflow.
+Alternatively, store `pingvin_cloudflare_account_id`,
+`pingvin_cloudflare_api_token`, `pingvin_admin_username`,
+`pingvin_admin_email` and `pingvin_admin_password` in the encrypted SOPS
+variables file.
 
 If the API token cannot manage tunnels, create a dedicated remotely managed
 tunnel named `pingvin-share` in Cloudflare instead. Add a published application
 route for `share.matthijsbos.nl` with service URL `http://pingvin_server:3000`.
 Set `pingvin_tunnel_id` to its UUID and `pingvin_tunnel_token` to
-its connector token using Vault. Both variables are required; the playbook
-will leave the tunnel and its ingress configuration under dashboard control.
+its connector token in the encrypted variables file. Both variables are
+required; the playbook will leave the tunnel and its ingress configuration
+under dashboard control.
 It still manages the public DNS record using the DNS API token. The dashboard
 may publish that record before the playbook runs.
 

@@ -1,0 +1,36 @@
+---
+- name: Install and verify the Bitwarden SSH key
+  hosts: all
+  become: false
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    ansible_ssh_args: "-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8"
+
+  tasks:
+    - name: Verify the host is accessible with its current inventory settings
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 5
+        timeout: 15
+
+    - name: Authorize the Bitwarden public key without removing other keys
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        key: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../bitwarden_ssh_key.pub') }}"
+        state: present
+        exclusive: false
+
+    - name: Close any existing SSH connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Verify a fresh connection using the Bitwarden agent key
+      ansible.builtin.command: /bin/true
+      changed_when: false
+      vars:
+        ansible_ssh_private_key_file: "{{ playbook_dir }}/../bitwarden_ssh_key.pub"
+        ansible_ssh_args: "-F /dev/null -o IdentitiesOnly=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8 -o BatchMode=yes"
+        ansible_ssh_common_args: ""
+
+    - name: Close the verification connection
+      ansible.builtin.meta: reset_connection

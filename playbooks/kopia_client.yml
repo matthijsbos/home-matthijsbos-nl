@@ -97,6 +97,7 @@
         kopia_client_uid: "{{ ansible_facts.getent_passwd[transmission_user][1] | int }}"
         kopia_client_gid: "{{ ansible_facts.getent_group[transmission_group][1] | int }}"
         kopia_vaultwarden_staging_dir: "{{ kopia_client_dir }}-vaultwarden"
+        kopia_vikunja_staging_dir: "{{ kopia_client_dir }}-vikunja"
 
     - name: Create the Vaultwarden backup access group
       ansible.builtin.group:
@@ -108,6 +109,17 @@
     - name: Set the Vaultwarden backup group ID
       ansible.builtin.set_fact:
         kopia_vaultwarden_gid: "{{ kopia_vaultwarden_group.gid }}"
+
+    - name: Create the Vikunja backup access group
+      ansible.builtin.group:
+        name: kopia-vikunja
+        system: true
+        state: present
+      register: kopia_vikunja_group
+
+    - name: Set the Vikunja backup group ID
+      ansible.builtin.set_fact:
+        kopia_vikunja_gid: "{{ kopia_vikunja_group.gid }}"
 
     - name: Inspect the Transmission configuration directory
       ansible.builtin.stat:
@@ -157,6 +169,26 @@
       ansible.builtin.command:
         argv: [setfacl, --remove-all, --remove-default, "{{ kopia_vaultwarden_staging_dir }}"]
       when: kopia_vaultwarden_staging_acl.stdout is search('(?m)^(default:|user:[^:]+:|group:[^:]+:)')
+      changed_when: true
+
+    - name: Create the private Vikunja backup staging directory
+      ansible.builtin.file:
+        path: "{{ kopia_vikunja_staging_dir }}"
+        state: directory
+        owner: root
+        group: kopia-vikunja
+        mode: "0750"
+
+    - name: Inspect Vikunja staging ACLs
+      ansible.builtin.command:
+        argv: [getfacl, --absolute-names, "{{ kopia_vikunja_staging_dir }}"]
+      register: kopia_vikunja_staging_acl
+      changed_when: false
+
+    - name: Remove inherited Vikunja staging ACLs
+      ansible.builtin.command:
+        argv: [setfacl, --remove-all, --remove-default, "{{ kopia_vikunja_staging_dir }}"]
+      when: kopia_vikunja_staging_acl.stdout is search('(?m)^(default:|user:[^:]+:|group:[^:]+:)')
       changed_when: true
 
     - name: Create Kopia client directories
@@ -335,3 +367,76 @@
         name: kopia-vaultwarden-backup.service
         state: started
       when: not kopia_vaultwarden_backup_success.stat.exists
+
+    - name: Inspect the Vikunja database
+      ansible.builtin.stat:
+        path: "{{ vikunja_stack_dir }}/db/vikunja.db"
+      register: kopia_vikunja_database
+
+    - name: Configure Vikunja backups when Vikunja is installed
+      when: kopia_vikunja_database.stat.isreg | default(false)
+      block:
+        - name: Install the Vikunja backup script
+          ansible.builtin.copy:
+            content: "{{ lookup('ansible.builtin.template', '../templates/kopia_vikunja_backup.sh.j2') }}"
+            dest: /usr/local/sbin/kopia-vikunja-backup
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Configure the Vikunja backup service
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/kopia-vikunja-backup.service
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=Back up Vikunja with Kopia
+              Requires=docker.service
+              After=docker.service
+              StartLimitIntervalSec=0
+
+              [Service]
+              Type=oneshot
+              ExecStart=/usr/local/sbin/kopia-vikunja-backup
+              TimeoutStartSec=2h
+              Restart=on-failure
+              RestartSec=5min
+          register: kopia_vikunja_service
+
+        - name: Configure the Vikunja backup timer
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/kopia-vikunja-backup.timer
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=Back up Vikunja daily
+
+              [Timer]
+              OnCalendar=*-*-* 03:30:00
+              Persistent=true
+
+              [Install]
+              WantedBy=timers.target
+          register: kopia_vikunja_timer
+
+        - name: Enable the Vikunja backup timer
+          ansible.builtin.systemd_service:
+            name: kopia-vikunja-backup.timer
+            daemon_reload: "{{ kopia_vikunja_service.changed or kopia_vikunja_timer.changed }}"
+            enabled: true
+            state: "{{ 'restarted' if kopia_vikunja_timer.changed else 'started' }}"
+
+        - name: Inspect the Vikunja backup success marker
+          ansible.builtin.stat:
+            path: "{{ kopia_vikunja_staging_dir }}/.backup-success"
+          register: kopia_vikunja_backup_success
+
+        - name: Run the initial Vikunja backup
+          ansible.builtin.systemd_service:
+            name: kopia-vikunja-backup.service
+            state: started
+          when: not kopia_vikunja_backup_success.stat.exists

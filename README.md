@@ -48,6 +48,17 @@ Run playbooks from the repository root, for example:
 ansible-playbook playbooks/vaultwarden.yml
 ```
 
+For Vikunja, run `playbooks/vikunja.yml` followed by
+`playbooks/kopia_client.yml` to configure backups. Registration is disabled;
+create users interactively on the NAS as a user allowed to run Docker:
+
+```sh
+docker exec -it vikunja_server /app/vikunja/vikunja user create --username USERNAME --email EMAIL
+```
+
+The password is prompted interactively. SMTP is not configured, so password
+resets require the Vikunja CLI.
+
 ## Secrets
 
 Secret Ansible variables are stored in `group_vars/all.sops.yml`. Their values
@@ -81,3 +92,12 @@ the desired `/source/vaultwarden` snapshot to a separate directory, replace the
 service data, remove any old `db.sqlite3-wal` and `db.sqlite3-shm`, and restore
 Vaultwarden user and group ownership before starting it. See
 [Vaultwarden's backup guidance](https://github.com/dani-garcia/vaultwarden/wiki/Backing-up-your-vault).
+
+## Restore Vikunja
+
+Stop Vikunja and preserve its data directory. Restore the desired
+`/source/vikunja` Kopia snapshot separately, then replace the `db` and `files`
+directories under `/volume3/Docker/vikunja`. Remove any old `vikunja.db-wal`
+and `vikunja.db-shm`, restore ownership to the Vikunja user and group, and
+start the service. The database backup is consistent, but attachments changed
+during backup may not match its exact point in time.

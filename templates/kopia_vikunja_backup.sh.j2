@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+source_dir={{ vikunja_stack_dir | quote }}
+staging_dir={{ kopia_vikunja_staging_dir | quote }}
+
+test -f "$source_dir/db/vikunja.db"
+test -d "$source_dir/files"
+rm -f -- "$staging_dir/.backup-success"
+install -d -o root -g kopia-vikunja -m 0750 "$staging_dir/db" "$staging_dir/files"
+temporary_db=$(mktemp "$staging_dir/db/.vikunja.db.XXXXXX")
+trap 'rm -f -- "$temporary_db" "$temporary_db-wal" "$temporary_db-shm"' EXIT
+sqlite3 -readonly "$source_dir/db/vikunja.db" ".timeout 10000" ".backup '$temporary_db'"
+if [ "$(sqlite3 "$temporary_db" 'PRAGMA journal_mode=DELETE;')" != delete ]; then
+  echo "Vikunja database backup could not leave WAL mode." >&2
+  exit 1
+fi
+if [ "$(sqlite3 -readonly "$temporary_db" 'PRAGMA quick_check;')" != ok ]; then
+  echo "Vikunja database backup failed its integrity check." >&2
+  exit 1
+fi
+chown root:kopia-vikunja "$temporary_db"
+chmod 0640 "$temporary_db"
+rm -f -- "$staging_dir/db/vikunja.db-wal" "$staging_dir/db/vikunja.db-shm"
+mv -f -- "$temporary_db" "$staging_dir/db/vikunja.db"
+
+rsync -rlt --delete "$source_dir/files/" "$staging_dir/files/"
+find "$staging_dir" -xdev -exec chown -h root:kopia-vikunja -- '{}' +
+find "$staging_dir" -xdev -type d -exec chmod 0750 -- '{}' +
+find "$staging_dir" -xdev -type f -exec chmod 0640 -- '{}' +
+
+docker exec kopia_client /bin/sh -ec '
+  export KOPIA_PASSWORD="$(cat /app/config/client-password)"
+  exec /bin/kopia snapshot create --disable-file-logging --disable-content-log \
+    --parallel=1 --fail-fast /source/vikunja
+'
+touch "$staging_dir/.backup-success"

@@ -1,0 +1,38 @@
+name: vikunja
+services:
+  vikunja:
+    image: "vikunja/vikunja:{{ vikunja_image_version }}"
+    container_name: vikunja_server
+    user: "{{ vikunja_uid }}:{{ vikunja_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: "https://{{ vikunja_domain }}/"
+      VIKUNJA_SERVICE_SECRET: {{ vikunja_service_secret | to_json }}
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "false"
+      VIKUNJA_SERVICE_ENABLEEMAILREMINDERS: "false"
+      VIKUNJA_MAILER_ENABLED: "false"
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+    ports:
+      - "{{ srv_9698_lan_ip }}:3456:3456"
+    volumes:
+      - type: bind
+        source: "{{ vikunja_stack_dir }}/db"
+        target: /db
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "{{ vikunja_stack_dir }}/files"
+        target: /app/vikunja/files
+        bind:
+          create_host_path: false
+    networks:
+      - "{{ vikunja_network }}"
+
+networks:
+  "{{ vikunja_network }}":
+    external: true

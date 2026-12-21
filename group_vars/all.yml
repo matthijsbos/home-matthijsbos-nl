@@ -129,6 +129,12 @@ uptime_kuma_group: docker_uptime
 uptime_kuma_image_version: "2.5.13-rootless"
 uptime_kuma_user: docker_uptime
 uptime_network: "uptime_bridge"
+vikunja_domain: "vikunja.home.matthijsbos.nl"
+vikunja_group: docker_vikunja
+vikunja_image_version: "2.9.1"
+vikunja_network: vikunja_bridge
+vikunja_stack_dir: "/volume3/Docker/vikunja"
+vikunja_user: docker_vikunja
 vaultwarden_certificate_domain: "*.home.matthijsbos.nl"
 vaultwarden_domain: "vaultwarden.home.matthijsbos.nl"
 vaultwarden_group: docker_vaultwarden

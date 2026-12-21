@@ -1,0 +1,102 @@
+---
+- name: Deploy Vikunja on the NAS
+  hosts: ugreen_nas
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Require a persistent Vikunja service secret
+      ansible.builtin.assert:
+        that:
+          - (vikunja_service_secret | default('')) | length >= 32
+        fail_msg: Set a persistent Vikunja service secret in the SOPS variables.
+      no_log: true
+
+    - name: Resolve Vikunja user and group
+      ansible.builtin.getent:
+        database: "{{ item.database }}"
+        key: "{{ item.key }}"
+      loop:
+        - {database: passwd, key: "{{ vikunja_user }}"}
+        - {database: group, key: "{{ vikunja_group }}"}
+
+    - name: Set Vikunja runtime IDs
+      ansible.builtin.set_fact:
+        vikunja_uid: "{{ ansible_facts.getent_passwd[vikunja_user][1] | int }}"
+        vikunja_gid: "{{ ansible_facts.getent_group[vikunja_group][1] | int }}"
+        vikunja_primary_gid: "{{ ansible_facts.getent_passwd[vikunja_user][2] | int }}"
+        vikunja_group_members: "{{ ansible_facts.getent_group[vikunja_group][2] | default('') }}"
+
+    - name: Require the Vikunja user to belong to its group
+      ansible.builtin.assert:
+        that:
+          - vikunja_primary_gid == vikunja_gid or vikunja_user in vikunja_group_members.split(',')
+        fail_msg: "UGOS user '{{ vikunja_user }}' must belong to '{{ vikunja_group }}'."
+
+    - name: Inspect the Vikunja stack directory
+      ansible.builtin.stat:
+        path: "{{ vikunja_stack_dir }}"
+      register: vikunja_stack
+
+    - name: Create the private Vikunja directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ vikunja_user }}"
+        group: "{{ vikunja_group }}"
+        mode: "0700"
+      loop:
+        - "{{ vikunja_stack_dir }}"
+        - "{{ vikunja_stack_dir }}/db"
+        - "{{ vikunja_stack_dir }}/files"
+
+    - name: Remove inherited ACLs on first setup
+      ansible.builtin.command:
+        argv: [setfacl, --recursive, --physical, --remove-all, --remove-default, "{{ vikunja_stack_dir }}"]
+      when: not vikunja_stack.stat.exists
+      changed_when: true
+
+    - name: Create the Vikunja proxy network
+      community.docker.docker_network:
+        name: "{{ vikunja_network }}"
+        connected: [npm]
+        appends: true
+
+    - name: Deploy Vikunja
+      community.docker.docker_compose_v2:
+        project_name: vikunja
+        state: present
+        pull: missing
+        definition: "{{ lookup('ansible.builtin.template', '../templates/vikunja_docker_compose.yml.j2') | from_yaml }}"
+      no_log: true
+
+    - name: Wait for the Vikunja API
+      ansible.builtin.uri:
+        url: "http://{{ srv_9698_lan_ip }}:3456/api/v1/info"
+        use_proxy: false
+        status_code: 200
+      register: vikunja_api
+      retries: 24
+      delay: 5
+      until: vikunja_api.status | default(0) == 200
+
+    - name: Configure Vikunja HTTPS in NPM
+      ansible.builtin.include_role:
+        name: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ vikunja_domain }}"
+        npm_proxy_forward_host: vikunja_server
+        npm_proxy_forward_port: 3456
+        npm_proxy_force_ssl: true
+        npm_proxy_advanced_config: "client_max_body_size 300M;"
+
+- name: Configure Vikunja DNS
+  hosts: localhost
+  become: false
+  gather_facts: false
+  roles:
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ vikunja_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"

@@ -18,6 +18,11 @@
         internal: true
         appends: true
 
+    - name: Ensure the Vikunja proxy network exists
+      community.docker.docker_network:
+        name: "{{ vikunja_network }}"
+        appends: true
+
     - name: Resolve NPM service user from UGOS
       ansible.builtin.getent:
         database: passwd

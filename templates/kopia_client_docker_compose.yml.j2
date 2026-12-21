@@ -10,6 +10,7 @@ services:
       - ALL
     group_add:
       - "{{ kopia_vaultwarden_gid }}"
+      - "{{ kopia_vikunja_gid }}"
     restart: unless-stopped
     environment:
       TZ: Europe/Amsterdam
@@ -41,6 +42,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: "{{ kopia_vikunja_staging_dir }}"
+        target: /source/vikunja
+        read_only: true
+        bind:
+          create_host_path: false
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
@@ -53,5 +60,7 @@ services:
           --no-persist-credentials
         /bin/kopia policy set /source/transmission --snapshot-interval=24h --max-parallel-file-reads=1
         /bin/kopia policy set /source/vaultwarden --manual --max-parallel-file-reads=1 \
+          --ignore-file-errors=false --ignore-dir-errors=false
+        /bin/kopia policy set /source/vikunja --manual --max-parallel-file-reads=1 \
           --ignore-file-errors=false --ignore-dir-errors=false
         exec /bin/kopia server start --address=127.0.0.1:51515 --insecure --no-ui --no-grpc --no-control-api

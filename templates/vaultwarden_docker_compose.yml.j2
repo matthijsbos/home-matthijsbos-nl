@@ -4,6 +4,10 @@ services:
     image: "vaultwarden/server:{{ vaultwarden_image_version }}"
     container_name: "{{ vaultwarden_server_hostname }}"
     user: "{{ vaultwarden_uid }}:{{ vaultwarden_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
     environment:
       DOMAIN: "https://{{ vaultwarden_domain }}"

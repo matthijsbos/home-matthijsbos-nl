@@ -21,6 +21,7 @@ transmission_openvpn_password: ENC[AES256_GCM,data:Xghg8N1W/nJXCA==,iv:1yELE1QF8
 transmission_openvpn_username: ENC[AES256_GCM,data:E7VsZztju18=,iv:4x0JjxwK05BsmT/WgBh/8xFnJpgzoJpXqPan9OGLPgs=,tag:X5FX0A23B7NmawFnpjugnA==,type:str]
 transmission_rpc_password: ENC[AES256_GCM,data:YQ3bTNdCkBK3bz+A,iv:c2084tmCsMthxu+N2iLtEuU9LIaXtfpDok3euAta9qk=,tag:qRE2kJ+5vsFJve7/PbHxIA==,type:str]
 transmission_rpc_username: ENC[AES256_GCM,data:T0oFNfGU0FmjzWE=,iv:nWiNbeujyrqZ/ljoUEtN8ssW+d5priQZ/zJboYJqNkc=,tag:ydSey+WWefvXhwuniKHrHA==,type:str]
+speedtest_app_key: ENC[AES256_GCM,data:JZ9lprugAxjYIloL9ag9Apw8CGbTplTUPOGrONnlTofUJTsjIiLl+tR+w0ZafbUQToaF,iv:u7c9+5GR8sKIVsClQbrlGdoK3UfplpENRN2QlhrG9a0=,tag:D2X+5rCLnrbeSmhodiXcug==,type:str]
 sops:
     age:
         - enc: |
@@ -32,7 +33,7 @@ sops:
             aSCeMFmRal+cmP4yC7xzbAkdUbVfdrL1R7M0RWl0RLjPuMvtXnO+rQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1p5awdyvyc769p8sq9f297xxsjl7k20rnd7rmnugt33vaxe87033qt0nru2
-    lastmodified: "2026-12-21T12:39:32Z"
-    mac: ENC[AES256_GCM,data:oK4ffZ6QGzQJqPrT0tPltGrP+F/JDBuPYE6P6zfpXR1jCyPiXh9FhJv7drVmUJ278610xYgrzuq0fq8X9GebCUXY1JbExBKIH/sFdTd7nQeLBPyNrMvyxRfuDPgN9FLI20zMhxP93ST361DJad2Fm7SLwIyMLEfIuQPjNRqWJOA=,iv:/Z5jDseGmPUL3Zq0YAZYnx0xAJpCRe4gU7i0H2MTpTI=,tag:8FtmUosuSd2H4hg7M4GrbQ==,type:str]
+    lastmodified: "2026-12-21T13:20:40Z"
+    mac: ENC[AES256_GCM,data:4rRxdDFZCMJahuTKPsKbtJTDTijvsa2GIU8RkR40++HyZjBl6CKb4Pwk++RPO+CiIYjM2Tj7FEiKXdcdnpL7NH73gNzpPJ2koaTIdbdqz/WUBP6yNTScSqVSb7rN61Vvl8epw9xjBel1Gyjc8YDNcMTqxTndckPa9dGZr3uY9Dc=,iv:3Vc0H0TvMmpSNzw/5MUYZ5ow6aDAPDL5PejCPLe+ZCc=,tag:vALiR/Puf4kosVVCaaY7eA==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3

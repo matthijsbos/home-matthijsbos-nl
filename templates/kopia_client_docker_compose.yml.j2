@@ -4,6 +4,10 @@ services:
     container_name: kopia_client
     hostname: "{{ kopia_client_hostname }}"
     user: "{{ kopia_client_uid }}:{{ kopia_client_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     group_add:
       - "{{ kopia_vaultwarden_gid }}"
     restart: unless-stopped

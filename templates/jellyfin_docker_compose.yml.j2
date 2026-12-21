@@ -2,6 +2,10 @@ services:
   jellyfin:
     image: "jellyfin/jellyfin:{{ jellyfin_image_version }}"
     container_name: jellyfin_server
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       JELLYFIN_PublishedServerUrl: "https://{{ jellyfin_domain }}"
     volumes:
@@ -27,6 +31,10 @@ services:
   cloudflared:
     image: "cloudflare/cloudflared:{{ cloudflared_image_version }}"
     container_name: jellyfin_cloudflare_connector
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
     environment:
       TUNNEL_TOKEN: {{ cloudflare_tunnel_token | to_json }}

@@ -3,6 +3,12 @@ services:
     image: "louislam/uptime-kuma:{{ uptime_kuma_image_version }}"
     container_name: uptime-kuma
     user: "{{ uptime_kuma_uid }}:{{ uptime_kuma_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
     environment:
       TZ: Europe/Amsterdam
     volumes:

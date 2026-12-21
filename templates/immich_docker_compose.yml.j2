@@ -4,6 +4,10 @@ services:
     container_name: "{{ immich_server_hostname }}"
     image: "ghcr.io/immich-app/immich-server:{{ immich_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     volumes:
       - "{{ immich_photos_dir }}:/usr/src/app/upload"
       - "{{ immich_cache_dir }}:/cache"
@@ -31,6 +35,10 @@ services:
     container_name: immich_machine_learning
     image: "ghcr.io/immich-app/immich-machine-learning:{{ immich_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     volumes:
       - "{{ immich_model_cache_volume }}:/cache"
     restart: unless-stopped
@@ -45,6 +53,10 @@ services:
     container_name: immich_redis
     image: "docker.io/redis:{{ immich_redis_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     tmpfs:
       - "/data:rw,uid={{ immich_uid }},gid={{ immich_gid }}"
     restart: unless-stopped
@@ -55,6 +67,10 @@ services:
     container_name: immich_postgres
     image: "ghcr.io/immich-app/postgres:{{ immich_postgres_image_version }}"
     user: "{{ immich_uid }}:{{ immich_gid }}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       POSTGRES_DB: "{{ immich_db_database }}"
       POSTGRES_USER: "{{ immich_db_user }}"

@@ -12,6 +12,12 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Ensure the isolated Pingvin proxy network exists
+      community.docker.docker_network:
+        name: "{{ pingvin_network }}"
+        internal: true
+        appends: true
+
     - name: Resolve NPM service user from UGOS
       ansible.builtin.getent:
         database: passwd

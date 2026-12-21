@@ -25,6 +25,7 @@ services:
       - "{{ vaultwarden_network }}"
       - "{{ immich_network }}"
       - "{{ netbird_network }}"
+      - "{{ pingvin_network }}"
 
 networks:
   "{{ arr_network }}":
@@ -42,4 +43,6 @@ networks:
   "{{ immich_network }}":
     external: true
   "{{ netbird_network }}":
+    external: true
+  "{{ pingvin_network }}":
     external: true

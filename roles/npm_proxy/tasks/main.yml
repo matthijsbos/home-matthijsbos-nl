@@ -31,6 +31,7 @@
     forward_port: "{{ npm_proxy_forward_port }}"
     allow_websockets: true
     block_exploits: true
+    force_ssl: "{{ npm_proxy_force_ssl | default(false) }}"
     certificate_id: "{{ npm_proxy_certificate.item.id }}"
     state: present
   delegate_to: localhost

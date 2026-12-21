@@ -92,6 +92,7 @@ npm_service_user: docker_npm
 npm_letsencrypt_dir: "/volume3/Docker/npm/npm/letsencrypt"
 ollama_image_version: "0.40.25"
 pihole_url: "http://192.168.86.2:8089/"
+pingvin_network: "pingvin_bridge"
 profilarr_domain: "profilarr.home.matthijsbos.nl"
 profilarr_image_version: "2.3.1"
 prowlarr_domain: "prowlarr.home.matthijsbos.nl"

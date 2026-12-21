@@ -1,0 +1,19 @@
+:3000 {
+    @insecure header X-Forwarded-Proto http
+    redir @insecure https://{{ pingvin_domain }}{uri} 308
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        +Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        Set-Cookie (.*) "$1; Secure"
+        -Server
+        defer
+    }
+
+    reverse_proxy /api/* http://localhost:{$BACKEND_PORT:8080}
+    reverse_proxy http://localhost:{$PORT:3333}
+}

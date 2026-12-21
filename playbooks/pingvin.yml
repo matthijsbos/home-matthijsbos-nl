@@ -1,0 +1,452 @@
+---
+- name: Provision the dedicated Pingvin Cloudflare tunnel
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    pingvin_domain: share.matthijsbos.nl
+    pingvin_tunnel_name: pingvin-share
+    pingvin_cloudflare_api: https://api.cloudflare.com/client/v4
+    pingvin_cf_account_id: "{{ pingvin_cloudflare_account_id | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_ACCOUNT_ID'), true) }}"
+    pingvin_cf_zone_id_input: "{{ pingvin_cloudflare_zone_id | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_ZONE_ID'), true) }}"
+    pingvin_cf_api_token: "{{ pingvin_cloudflare_api_token | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_API_TOKEN'), true) }}"
+    pingvin_manual_mode: "{{ pingvin_tunnel_id | default('') | length > 0 or pingvin_tunnel_token | default('') | length > 0 }}"
+    pingvin_cloudflare_headers:
+      Authorization: "Bearer {{ pingvin_cf_api_token }}"
+  tasks:
+    - name: Require Cloudflare provisioning credentials
+      ansible.builtin.assert:
+        that:
+          - pingvin_cf_account_id | length > 0
+          - pingvin_cf_api_token | length > 0
+        fail_msg: Supply the Cloudflare account ID and API token.
+      no_log: true
+
+    - name: Require both manual tunnel credentials
+      ansible.builtin.assert:
+        that:
+          - pingvin_tunnel_id | default('') is match('^[0-9a-fA-F-]{36}$')
+          - pingvin_tunnel_token | default('') | length > 0
+        fail_msg: Supply both the dedicated manual tunnel ID and connector token.
+      when: pingvin_manual_mode | bool
+      no_log: true
+
+    - name: Discover the Cloudflare DNS zone
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/zones?name=matthijsbos.nl"
+        headers: "{{ pingvin_cloudflare_headers }}"
+      register: pingvin_cf_zones
+      failed_when: not pingvin_cf_zones.json.success
+      when: pingvin_cf_zone_id_input | length == 0
+      no_log: true
+
+    - name: Require an unambiguous zone in the configured account
+      ansible.builtin.assert:
+        that:
+          - pingvin_cf_zones.json.result | length == 1
+          - pingvin_cf_zones.json.result[0].account.id == pingvin_cf_account_id
+        fail_msg: Provide the zone ID explicitly if the token cannot identify exactly one zone in this account.
+      when: pingvin_cf_zone_id_input | length == 0
+      no_log: true
+
+    - name: Select the Cloudflare DNS zone
+      ansible.builtin.set_fact:
+        pingvin_cf_zone_id: "{{ pingvin_cf_zone_id_input if pingvin_cf_zone_id_input | length > 0 else pingvin_cf_zones.json.result[0].id }}"
+      no_log: true
+
+    - name: Find the dedicated tunnel
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/accounts/{{ pingvin_cf_account_id }}/cfd_tunnel?{{ pingvin_tunnel_query }}"
+        headers: "{{ pingvin_cloudflare_headers }}"
+        return_content: true
+      register: pingvin_tunnel_list
+      failed_when: not pingvin_tunnel_list.json.success
+      vars:
+        pingvin_tunnel_query: "name={{ pingvin_tunnel_name | urlencode }}&is_deleted=false&per_page=100"
+      when: not pingvin_manual_mode | bool
+      no_log: true
+
+    - name: Refuse ambiguous tunnel names
+      ansible.builtin.assert:
+        that:
+          - pingvin_tunnel_list.json.result_info.total_count | int <= 1
+        fail_msg: More than one Cloudflare tunnel has the Pingvin tunnel name.
+      when: not pingvin_manual_mode | bool
+
+    - name: Create the dedicated remotely managed tunnel
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/accounts/{{ pingvin_cf_account_id }}/cfd_tunnel"
+        method: POST
+        headers: "{{ pingvin_cloudflare_headers }}"
+        body_format: json
+        body:
+          name: "{{ pingvin_tunnel_name }}"
+          config_src: cloudflare
+        status_code: [200, 201]
+      register: pingvin_new_tunnel
+      failed_when: not pingvin_new_tunnel.json.success
+      changed_when: true
+      when:
+        - not pingvin_manual_mode | bool
+        - pingvin_tunnel_list.json.result | length == 0
+      no_log: true
+
+    - name: Select the dedicated tunnel
+      ansible.builtin.set_fact:
+        pingvin_tunnel: "{{ pingvin_new_tunnel.json.result if pingvin_new_tunnel is changed else pingvin_tunnel_list.json.result[0] }}"
+      when: not pingvin_manual_mode | bool
+
+    - name: Select the manually configured dedicated tunnel
+      ansible.builtin.set_fact:
+        pingvin_tunnel:
+          id: "{{ pingvin_tunnel_id }}"
+      when: pingvin_manual_mode | bool
+
+    - name: Require a remotely managed tunnel
+      ansible.builtin.assert:
+        that:
+          - pingvin_tunnel.config_src == 'cloudflare'
+        fail_msg: The existing Pingvin tunnel is not remotely managed; choose another tunnel name.
+      when: not pingvin_manual_mode | bool
+
+    - name: Get the dedicated connector token
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/accounts/{{ pingvin_cf_account_id }}/cfd_tunnel/{{ pingvin_tunnel.id }}/token"
+        headers: "{{ pingvin_cloudflare_headers }}"
+      register: pingvin_tunnel_token_response
+      failed_when: not pingvin_tunnel_token_response.json.success
+      when: not pingvin_manual_mode | bool
+      no_log: true
+
+    - name: Select the dedicated connector token
+      ansible.builtin.set_fact:
+        pingvin_connector_token: "{{ pingvin_tunnel_token if pingvin_manual_mode | bool else pingvin_tunnel_token_response.json.result }}"
+      no_log: true
+
+    - name: Read existing tunnel configuration
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/accounts/{{ pingvin_cf_account_id }}/cfd_tunnel/{{ pingvin_tunnel.id }}/configurations"
+        headers: "{{ pingvin_cloudflare_headers }}"
+        status_code: [200, 404]
+      register: pingvin_tunnel_config
+      failed_when: pingvin_tunnel_config.status == 200 and not pingvin_tunnel_config.json.success
+      when: not pingvin_manual_mode | bool
+      no_log: true
+
+    - name: Configure the dedicated tunnel ingress
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/accounts/{{ pingvin_cf_account_id }}/cfd_tunnel/{{ pingvin_tunnel.id }}/configurations"
+        method: PUT
+        headers: "{{ pingvin_cloudflare_headers }}"
+        body_format: json
+        body:
+          config:
+            ingress:
+              - hostname: "{{ pingvin_domain }}"
+                service: http://pingvin_server:3000
+              - service: http_status:404
+            warp-routing:
+              enabled: false
+      register: pingvin_tunnel_config_update
+      failed_when: not pingvin_tunnel_config_update.json.success
+      changed_when: true
+      when:
+        - not pingvin_manual_mode | bool
+        - >-
+          pingvin_tunnel_config.status == 404 or
+          (pingvin_tunnel_config.json.result.config.ingress | default([]) | length != 2) or
+          (pingvin_tunnel_config.json.result.config.ingress[0].hostname | default('') != pingvin_domain) or
+          (pingvin_tunnel_config.json.result.config.ingress[0].service | default('') != 'http://pingvin_server:3000') or
+          (pingvin_tunnel_config.json.result.config.ingress[0].path | default('') != '') or
+          (pingvin_tunnel_config.json.result.config.ingress[1].service | default('') != 'http_status:404') or
+          (pingvin_tunnel_config.json.result.config.ingress[1].hostname | default('') != '') or
+          (pingvin_tunnel_config.json.result.config.ingress[1].path | default('') != '') or
+          (pingvin_tunnel_config.json.result.config.get('warp-routing', {}).get('enabled', false) | bool)
+      no_log: true
+
+    - name: Find existing public DNS records
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/zones/{{ pingvin_cf_zone_id }}/dns_records?name={{ pingvin_domain | urlencode }}&per_page=100"
+        headers: "{{ pingvin_cloudflare_headers }}"
+      register: pingvin_public_dns
+      failed_when: not pingvin_public_dns.json.success
+      no_log: true
+
+    - name: Refuse to replace an unrelated public DNS record
+      ansible.builtin.assert:
+        that:
+          - pingvin_public_dns.json.result_info.total_count | int <= 1
+          - >-
+            pingvin_public_dns.json.result | length == 0 or
+            (pingvin_public_dns.json.result[0].type == 'CNAME' and
+             pingvin_public_dns.json.result[0].content == pingvin_tunnel.id ~ '.cfargotunnel.com')
+        fail_msg: The public hostname already has a record not owned by this tunnel.
+
+- name: Deploy Pingvin Share X on the NAS
+  hosts: ugreen_nas
+  become: true
+  vars:
+    pingvin_domain: share.matthijsbos.nl
+    pingvin_user: docker_pingvin
+    pingvin_group: docker_pingvin
+    pingvin_image_version: v2.3.0
+    pingvin_stack_dir: /volume3/Docker/pingvin
+    pingvin_admin_username_value: "{{ pingvin_admin_username | default(lookup('ansible.builtin.env', 'PINGVIN_ADMIN_USERNAME'), true) }}"
+    pingvin_admin_email_value: "{{ pingvin_admin_email | default(lookup('ansible.builtin.env', 'PINGVIN_ADMIN_EMAIL'), true) }}"
+    pingvin_admin_password_value: "{{ pingvin_admin_password | default(lookup('ansible.builtin.env', 'PINGVIN_ADMIN_PASSWORD'), true) }}"
+  tasks:
+    - name: Resolve the dedicated UGOS user and group
+      ansible.builtin.getent:
+        database: "{{ item.database }}"
+        key: "{{ item.key }}"
+      loop:
+        - {database: passwd, key: "{{ pingvin_user }}"}
+        - {database: group, key: "{{ pingvin_group }}"}
+
+    - name: Set Pingvin runtime identity
+      ansible.builtin.set_fact:
+        pingvin_uid: "{{ ansible_facts.getent_passwd[pingvin_user][1] | int }}"
+        pingvin_gid: "{{ ansible_facts.getent_group[pingvin_group][1] | int }}"
+        pingvin_primary_gid: "{{ ansible_facts.getent_passwd[pingvin_user][2] | int }}"
+        pingvin_group_members: "{{ ansible_facts.getent_group[pingvin_group][2] | default('') }}"
+
+    - name: Require dedicated non-root group membership
+      ansible.builtin.assert:
+        that:
+          - pingvin_uid | int > 0
+          - pingvin_gid | int > 0
+          - pingvin_primary_gid == pingvin_gid or pingvin_user in pingvin_group_members.split(',')
+        fail_msg: Create the dedicated non-root UGOS user and group and add the user to the group.
+
+    - name: Ensure the isolated proxy network exists and attach NPM
+      community.docker.docker_network:
+        name: "{{ pingvin_network }}"
+        internal: true
+        connected: [npm]
+        appends: true
+
+    - name: Create the protected Pingvin stack directory
+      ansible.builtin.file:
+        path: "{{ pingvin_stack_dir }}"
+        state: directory
+        owner: root
+        group: "{{ pingvin_group }}"
+        mode: '0750'
+
+    - name: Create private Pingvin data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ pingvin_user }}"
+        group: "{{ pingvin_group }}"
+        mode: '0700'
+      loop:
+        - "{{ pingvin_stack_dir }}/data"
+        - "{{ pingvin_stack_dir }}/data/images"
+
+    - name: Check whether first-run initialization completed
+      ansible.builtin.stat:
+        path: "{{ pingvin_stack_dir }}/.initialized"
+      register: pingvin_initialized
+
+    - name: Require first-run administrator credentials
+      ansible.builtin.assert:
+        that:
+          - pingvin_admin_username_value | length > 0
+          - pingvin_admin_email_value | length > 0
+          - pingvin_admin_password_value | length >= 16
+        fail_msg: Set PINGVIN_ADMIN_USERNAME, PINGVIN_ADMIN_EMAIL and a PINGVIN_ADMIN_PASSWORD of at least 16 characters.
+      when: not pingvin_initialized.stat.exists
+      no_log: true
+
+    - name: Inspect a previously attempted Pingvin deployment
+      community.docker.docker_container_info:
+        name: pingvin_server
+      register: pingvin_existing_container
+      when: not pingvin_initialized.stat.exists
+
+    - name: Stop Pingvin while repairing first-run permissions
+      community.docker.docker_container:
+        name: pingvin_server
+        state: stopped
+      when:
+        - not pingvin_initialized.stat.exists
+        - pingvin_existing_container.exists
+
+    - name: Remove inherited ACLs from the private stack on first run
+      ansible.builtin.command:
+        argv:
+          - setfacl
+          - --recursive
+          - --physical
+          - --remove-all
+          - --remove-default
+          - "{{ pingvin_stack_dir }}"
+      changed_when: true
+      when: not pingvin_initialized.stat.exists
+
+    - name: Repair first-run data ownership and permissions
+      ansible.builtin.file:
+        path: "{{ pingvin_stack_dir }}/data"
+        state: directory
+        owner: "{{ pingvin_user }}"
+        group: "{{ pingvin_group }}"
+        mode: u+rwX,go-rwx
+        recurse: true
+      when: not pingvin_initialized.stat.exists
+
+    - name: Install the locked-down application configuration
+      ansible.builtin.template:
+        src: "{{ playbook_dir | dirname }}/templates/pingvin_config.yml.j2"
+        dest: "{{ pingvin_stack_dir }}/config.yml"
+        owner: root
+        group: "{{ pingvin_group }}"
+        mode: '0640'
+      vars:
+        pingvin_bootstrap: "{{ not pingvin_initialized.stat.exists }}"
+      register: pingvin_config_install
+      no_log: true
+
+    - name: Install Pingvin proxy security settings
+      ansible.builtin.template:
+        src: "{{ playbook_dir | dirname }}/templates/pingvin_caddyfile.j2"
+        dest: "{{ pingvin_stack_dir }}/Caddyfile"
+        owner: root
+        group: "{{ pingvin_group }}"
+        mode: '0640'
+      register: pingvin_caddyfile
+
+    - name: Deploy the isolated application and dedicated connector
+      community.docker.docker_compose_v2:
+        project_name: pingvin
+        state: present
+        pull: always
+        wait: true
+        wait_timeout: 180
+        definition: "{{ lookup('ansible.builtin.template', '../templates/pingvin_docker_compose.yml.j2') | from_yaml }}"
+      no_log: true
+
+    - name: Remove first-run administrator credentials from configuration
+      ansible.builtin.template:
+        src: "{{ playbook_dir | dirname }}/templates/pingvin_config.yml.j2"
+        dest: "{{ pingvin_stack_dir }}/config.yml"
+        owner: root
+        group: "{{ pingvin_group }}"
+        mode: '0640'
+      vars:
+        pingvin_bootstrap: false
+      register: pingvin_config_cleanup
+      no_log: true
+
+    - name: Reload application configuration without bootstrap credentials
+      community.docker.docker_compose_v2:
+        project_name: pingvin
+        state: present
+        services: [pingvin]
+        recreate: always
+        wait: true
+        wait_timeout: 180
+        definition: "{{ lookup('ansible.builtin.template', '../templates/pingvin_docker_compose.yml.j2') | from_yaml }}"
+      when: pingvin_config_install.changed or pingvin_config_cleanup.changed or pingvin_caddyfile.changed
+      no_log: true
+
+    - name: Record successful initialization
+      ansible.builtin.file:
+        path: "{{ pingvin_stack_dir }}/.initialized"
+        state: touch
+        owner: root
+        group: root
+        mode: '0600'
+        access_time: preserve
+        modification_time: preserve
+
+    - name: Configure LAN HTTPS proxy
+      ansible.builtin.include_role:
+        name: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "{{ pingvin_domain }}"
+        npm_proxy_domain: "{{ pingvin_domain }}"
+        npm_proxy_forward_host: pingvin_server
+        npm_proxy_forward_port: 3000
+        npm_proxy_force_ssl: true
+
+    - name: Point LAN clients at the NAS without adding NetBird DNS
+      sbarbett.pihole.local_cname:
+        host: "{{ pingvin_domain }}"
+        target: "{{ srv_9698_domain }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Remove the obsolete direct LAN A record
+      sbarbett.pihole.local_a_record:
+        host: "{{ pingvin_domain }}"
+        ip: "{{ srv_9698_lan_ip }}"
+        state: absent
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Record that NAS deployment completed
+      ansible.builtin.set_fact:
+        pingvin_nas_ready: true
+      delegate_to: localhost
+      delegate_facts: true
+      become: false
+
+- name: Publish Pingvin DNS after the stack is ready
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    pingvin_domain: share.matthijsbos.nl
+    pingvin_cloudflare_api: https://api.cloudflare.com/client/v4
+    pingvin_cf_api_token: "{{ pingvin_cloudflare_api_token | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_API_TOKEN'), true) }}"
+    pingvin_cloudflare_headers:
+      Authorization: "Bearer {{ pingvin_cf_api_token }}"
+  tasks:
+    - name: Require successful NAS deployment before publishing
+      ansible.builtin.assert:
+        that:
+          - pingvin_nas_ready | default(false) | bool
+        fail_msg: Run the complete playbook with the NAS included before publishing DNS.
+
+    - name: Create the proxied Cloudflare DNS record
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/zones/{{ pingvin_cf_zone_id }}/dns_records"
+        method: POST
+        headers: "{{ pingvin_cloudflare_headers }}"
+        body_format: json
+        body:
+          type: CNAME
+          name: "{{ pingvin_domain }}"
+          content: "{{ pingvin_tunnel.id }}.cfargotunnel.com"
+          proxied: true
+          ttl: 1
+        status_code: [200, 201]
+      register: pingvin_dns_create
+      failed_when: not pingvin_dns_create.json.success
+      changed_when: true
+      when: pingvin_public_dns.json.result | length == 0
+      no_log: true
+
+    - name: Enable Cloudflare proxy for the existing tunnel record
+      ansible.builtin.uri:
+        url: "{{ pingvin_cloudflare_api }}/zones/{{ pingvin_cf_zone_id }}/dns_records/{{ pingvin_public_dns.json.result[0].id }}"
+        method: PATCH
+        headers: "{{ pingvin_cloudflare_headers }}"
+        body_format: json
+        body:
+          proxied: true
+      register: pingvin_dns_update
+      failed_when: not pingvin_dns_update.json.success
+      changed_when: true
+      when:
+        - pingvin_public_dns.json.result | length == 1
+        - not pingvin_public_dns.json.result[0].proxied
+      no_log: true

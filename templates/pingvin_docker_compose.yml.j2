@@ -1,0 +1,45 @@
+services:
+  pingvin:
+    image: "smp46/pingvin-share-x:{{ pingvin_image_version }}"
+    container_name: pingvin_server
+    user: "{{ pingvin_uid }}:{{ pingvin_gid }}"
+    environment:
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+      XDG_DATA_HOME: /tmp
+      TRUST_PROXY: "false"
+    volumes:
+      - "{{ pingvin_stack_dir }}/data:/opt/app/backend/data"
+      - "{{ pingvin_stack_dir }}/data/images:/opt/app/frontend/public/img"
+      - "{{ pingvin_stack_dir }}/config.yml:/opt/app/config.yaml:ro"
+      - "{{ pingvin_stack_dir }}/Caddyfile:/opt/app/reverse-proxy/Caddyfile:ro"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    networks:
+      - pingvin
+
+  cloudflared:
+    image: "cloudflare/cloudflared:{{ cloudflared_image_version }}"
+    container_name: pingvin_cloudflare_connector
+    user: "{{ pingvin_uid }}:{{ pingvin_gid }}"
+    environment:
+      TUNNEL_TOKEN: {{ hostvars['localhost'].pingvin_connector_token | to_json }}
+    command: [tunnel, run]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    networks:
+      - pingvin
+      - egress
+
+networks:
+  pingvin:
+    name: "{{ pingvin_network }}"
+    external: true
+  egress:
+    name: pingvin_tunnel_egress

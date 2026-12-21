@@ -1,0 +1,24 @@
+general:
+  appUrl: {{ ('https://' ~ pingvin_domain) | to_json }}
+  showHomePage: "false"
+security:
+  secureCookies: "true"
+  allowRegistration: "false"
+  allowUnauthenticatedShares: "false"
+  allowAdminAccessAllShares: "false"
+  customPasswordPolicy: "true"
+  minLength: "16"
+share:
+  maxSize: "1000000000"
+  chunkSize: "10000000"
+  shareIdLength: "24"
+oauth:
+  allowRegistration: "false"
+initUser:
+  enabled: {{ pingvin_bootstrap | bool | lower }}
+{% if pingvin_bootstrap | bool %}
+  username: {{ pingvin_admin_username_value | to_json }}
+  email: {{ pingvin_admin_email_value | to_json }}
+  password: {{ pingvin_admin_password_value | to_json }}
+  isAdmin: true
+{% endif %}

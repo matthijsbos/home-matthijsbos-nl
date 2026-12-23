@@ -53,6 +53,12 @@ complete the Jellystat setup wizard and connect it to Jellyfin at
 `http://jellyfin:8096`. Its database and backups are stored under
 `/volume3/Docker/arr/jellystat`.
 
+Seerr is available at `https://seerr.home.matthijsbos.nl` after deploying
+`playbooks/arr.yml`. Complete the setup wizard and connect it to Jellyfin at
+`http://jellyfin:8096`, plus Radarr and Sonarr using their container names
+as hostnames. Seerr configuration is stored under
+`/volume3/Docker/arr/seerr/config`.
+
 For Vikunja, run `playbooks/vikunja.yml` followed by
 `playbooks/kopia_client.yml` to configure backups. Registration is disabled;
 create users interactively on the NAS as a user allowed to run Docker:

@@ -38,6 +38,10 @@
       vars:
         dns_cname_host: "{{ jellystat_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ seerr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
     - role: npm_proxy
       vars:
         npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
@@ -101,6 +105,13 @@
         npm_proxy_forward_host: jellystat
         npm_proxy_forward_port: 8080
         npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ seerr_domain }}"
+        npm_proxy_forward_host: seerr
+        npm_proxy_forward_port: 5055
+        npm_proxy_force_ssl: true
 
 - name: Deploy Arr stack on UGREEN NAS
   hosts: ugreen_nas
@@ -148,6 +159,7 @@
         - "{{ arr_stack_dir }}/cleanuparr"
         - "{{ arr_stack_dir }}/tracearr"
         - "{{ arr_stack_dir }}/jellystat"
+        - "{{ arr_stack_dir }}/seerr"
 
     - name: Ensure Arr config directories have service ownership and permissions
       ansible.builtin.file:
@@ -163,6 +175,7 @@
         - bazarr
         - profilarr
         - cleanuparr
+        - seerr
 
     - name: Ensure FlareSolverr config directory permissions
       ansible.builtin.file:

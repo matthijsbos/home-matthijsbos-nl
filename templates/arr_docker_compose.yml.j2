@@ -258,6 +258,34 @@ services:
       - jellystat_internal
     restart: unless-stopped
 
+  seerr:
+    image: "ghcr.io/seerr-team/seerr:{{ seerr_image_version }}"
+    container_name: seerr
+    init: true
+    user: "{{ arr_uid }}:{{ arr_gid }}"
+    environment:
+      TZ: Europe/Amsterdam
+      PORT: "5055"
+      LOG_LEVEL: info
+    ports:
+      - "5055:5055"
+    volumes:
+      - "{{ arr_stack_dir }}/seerr/config:/app/config"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges
+    cap_drop:
+      - ALL
+    networks:
+      - "{{ arr_network }}"
+      - "{{ jellyfin_network }}"
+    restart: unless-stopped
+
 networks:
   "{{ arr_network }}":
     name: "{{ arr_network }}"

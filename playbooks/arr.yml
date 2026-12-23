@@ -1,4 +1,4 @@
-- name: Setup DNS records for arr stack
+- name: Setup DNS and NPM records for arr stack
   hosts: localhost
   become: false
   roles:
@@ -26,6 +26,81 @@
       vars:
         dns_cname_host: "{{ profilarr_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ cleanuparr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ tracearr_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ jellystat_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ radarr_domain }}"
+        npm_proxy_forward_host: radarr
+        npm_proxy_forward_port: 7878
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ sonarr_domain }}"
+        npm_proxy_forward_host: sonarr
+        npm_proxy_forward_port: 8989
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ bazarr_domain }}"
+        npm_proxy_forward_host: bazarr
+        npm_proxy_forward_port: 6767
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ flaresolverr_domain }}"
+        npm_proxy_forward_host: flaresolverr
+        npm_proxy_forward_port: 8191
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ prowlarr_domain }}"
+        npm_proxy_forward_host: prowlarr
+        npm_proxy_forward_port: 9696
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ profilarr_domain }}"
+        npm_proxy_forward_host: profilarr
+        npm_proxy_forward_port: 6868
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ cleanuparr_domain }}"
+        npm_proxy_forward_host: cleanuparr
+        npm_proxy_forward_port: 11011
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ tracearr_domain }}"
+        npm_proxy_forward_host: tracearr
+        npm_proxy_forward_port: 3000
+        npm_proxy_force_ssl: true
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ jellystat_domain }}"
+        npm_proxy_forward_host: jellystat
+        npm_proxy_forward_port: 8080
+        npm_proxy_force_ssl: true
 
 - name: Deploy Arr stack on UGREEN NAS
   hosts: ugreen_nas
@@ -70,6 +145,9 @@
         - "{{ arr_stack_dir }}/bazarr"
         - "{{ arr_stack_dir }}/flaresolverr"
         - "{{ arr_stack_dir }}/profilarr"
+        - "{{ arr_stack_dir }}/cleanuparr"
+        - "{{ arr_stack_dir }}/tracearr"
+        - "{{ arr_stack_dir }}/jellystat"
 
     - name: Ensure Arr config directories have service ownership and permissions
       ansible.builtin.file:
@@ -84,6 +162,7 @@
         - prowlarr
         - bazarr
         - profilarr
+        - cleanuparr
 
     - name: Ensure FlareSolverr config directory permissions
       ansible.builtin.file:
@@ -91,6 +170,47 @@
         state: directory
         owner: "{{ arr_user }}"
         group: "{{ arr_group }}"
+        mode: '0700'
+
+    - name: Ensure Tracearr data directories have container ownership and permissions
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - path: "{{ arr_stack_dir }}/tracearr/backups"
+          owner: "1001"
+          group: "1001"
+          mode: '0755'
+        - path: "{{ arr_stack_dir }}/tracearr/image-cache"
+          owner: "1001"
+          group: "1001"
+          mode: '0755'
+        - path: "{{ arr_stack_dir }}/tracearr/postgres"
+          owner: "1000"
+          group: "1000"
+          mode: '0700'
+        - path: "{{ arr_stack_dir }}/tracearr/redis"
+          owner: "999"
+          group: "1000"
+          mode: '0755'
+
+    - name: Ensure Jellystat backup directory has service ownership and permissions
+      ansible.builtin.file:
+        path: "{{ arr_stack_dir }}/jellystat/backups"
+        state: directory
+        owner: "{{ arr_user }}"
+        group: "{{ arr_group }}"
+        mode: '0700'
+
+    - name: Ensure Jellystat PostgreSQL directory has container ownership and permissions
+      ansible.builtin.file:
+        path: "{{ arr_stack_dir }}/jellystat/postgres"
+        state: directory
+        owner: "999"
+        group: "999"
         mode: '0700'
 
     - name: Deploy Arr stack

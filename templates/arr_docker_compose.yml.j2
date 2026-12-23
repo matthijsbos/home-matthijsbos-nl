@@ -114,6 +114,150 @@ services:
       - "{{ arr_network }}"
     restart: unless-stopped
 
+  cleanuparr:
+    image: "ghcr.io/cleanuparr/cleanuparr:{{ cleanuparr_image_version }}"
+    container_name: cleanuparr
+    environment:
+      TZ: Europe/Amsterdam
+      PORT: "11011"
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      UMASK: "007"
+    ports:
+      - "11011:11011"
+    volumes:
+      - "{{ arr_stack_dir }}/cleanuparr/config:/config"
+      - "{{ arr_download_dir }}:/data:ro"
+    networks:
+      - "{{ arr_network }}"
+      - "{{ transmission_network }}"
+    restart: unless-stopped
+
+  tracearr:
+    image: "ghcr.io/connorgallopo/tracearr:{{ tracearr_image_version }}"
+    container_name: tracearr
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      TZ: Europe/Amsterdam
+      DATABASE_URL: "postgres://tracearr:{{ tracearr_db_password }}@tracearr-db:5432/tracearr"
+      REDIS_URL: "redis://tracearr-redis:6379"
+      JWT_SECRET: "{{ tracearr_jwt_secret }}"
+      COOKIE_SECRET: "{{ tracearr_cookie_secret }}"
+      CORS_ORIGIN: "https://{{ tracearr_domain }}"
+      TRUST_PROXY: "true"
+      LOG_LEVEL: info
+    depends_on:
+      tracearr-db:
+        condition: service_healthy
+      tracearr-redis:
+        condition: service_healthy
+    volumes:
+      - "{{ arr_stack_dir }}/tracearr/backups:/data/backup"
+      - "{{ arr_stack_dir }}/tracearr/image-cache:/data/tracearr/image-cache"
+    networks:
+      - "{{ arr_network }}"
+      - "{{ jellyfin_network }}"
+      - tracearr_internal
+    restart: unless-stopped
+
+  tracearr-db:
+    image: "timescale/timescaledb-ha:{{ tracearr_postgres_image_version }}"
+    container_name: tracearr-db
+    shm_size: 512mb
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    command: >-
+      postgres -c timescaledb.license=timescale
+      -c timescaledb.max_tuples_decompressed_per_dml_transaction=100000
+      -c max_locks_per_transaction=4096
+      -c timescaledb.telemetry_level=off
+      -c max_connections=150
+    environment:
+      POSTGRES_USER: tracearr
+      POSTGRES_PASSWORD: "{{ tracearr_db_password }}"
+      POSTGRES_DB: tracearr
+    volumes:
+      - "{{ arr_stack_dir }}/tracearr/postgres:/home/postgres/pgdata/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracearr"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tracearr_internal
+    restart: unless-stopped
+
+  tracearr-redis:
+    image: "redis:{{ tracearr_redis_image_version }}"
+    container_name: tracearr-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - "{{ arr_stack_dir }}/tracearr/redis:/data"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tracearr_internal
+    restart: unless-stopped
+
+  jellystat:
+    image: "ghcr.io/jellystat/jellystat-api-core:{{ jellystat_image_version }}"
+    container_name: jellystat
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ arr_uid }}"
+      PGID: "{{ arr_gid }}"
+      DB_HOST: jellystat-db
+      DB_PORT: "5432"
+      DB_NAME: jellystat
+      DB_USERNAME: jellystat
+      DB_PASSWORD: {{ jellystat_db_password | to_json }}
+      JWT_KEY: {{ jellystat_jwt_key | to_json }}
+    ports:
+      - "3002:8080"
+    volumes:
+      - "{{ arr_stack_dir }}/jellystat/backups:/app/backups"
+    depends_on:
+      jellystat-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /auth/config HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - "{{ arr_network }}"
+      - "{{ jellyfin_network }}"
+      - jellystat_internal
+    restart: unless-stopped
+
+  jellystat-db:
+    image: "postgres:{{ jellystat_postgres_image_version }}"
+    container_name: jellystat-db
+    shm_size: 1gb
+    environment:
+      POSTGRES_USER: jellystat
+      POSTGRES_PASSWORD: {{ jellystat_db_password | to_json }}
+      POSTGRES_DB: jellystat
+    volumes:
+      - "{{ arr_stack_dir }}/jellystat/postgres:/var/lib/postgresql"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --dbname=jellystat --username=jellystat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - jellystat_internal
+    restart: unless-stopped
+
 networks:
   "{{ arr_network }}":
     name: "{{ arr_network }}"
@@ -122,3 +266,7 @@ networks:
     external: true
   "{{ jellyfin_network }}":
     external: true
+  tracearr_internal:
+    driver: bridge
+  jellystat_internal:
+    driver: bridge

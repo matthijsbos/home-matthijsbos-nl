@@ -47,8 +47,11 @@ or security model.
    supported by the image.
    Container-specific database identities and hardware requirements can differ.
 6. Attach services to the networks they actually need, including shared
-   external networks where appropriate. Keep private databases and caches on
-   an isolated network; expose ports only as needed. Preserve read-only mounts,
+   external networks where appropriate. Define networks in Docker Compose
+   rather than adding network-check or creation tasks to playbooks. Ensure
+   external networks already exist before deploying their consumers. Keep
+   private databases and caches on an isolated network; expose ports only as
+   needed. Preserve read-only mounts,
    capability restrictions and other existing security settings, accounting for
    documented image, device or initialization requirements.
 7. Preserve existing data, credentials and idempotence. Do not remove volumes,
@@ -59,7 +62,8 @@ or security model.
 8. Add or update relevant configuration, backup/restore and setup documentation
    in `README.md` when behavior or operator steps change. Add focused
    post-deployment checks where appropriate, without exposing secrets or
-   changing data unexpectedly.
+   changing data unexpectedly. Add services with web frontends to
+   `templates/homepage_services.yaml.j2`, unless explicitly excluded.
 9. Check whether a new, reusable repository coding pattern warrants an update
    to `AGENTS.md`; keep its guidance accurate and avoid task-specific details.
 

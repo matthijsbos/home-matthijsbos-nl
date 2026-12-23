@@ -1,0 +1,123 @@
+---
+- name: Deploy Homepage on the UGREEN NAS
+  hosts: ugreen_nas
+  become: true
+  tasks:
+    - name: Resolve Homepage user and group from UGOS
+      ansible.builtin.getent:
+        database: "{{ item.database }}"
+        key: "{{ item.key }}"
+      loop:
+        - {database: passwd, key: "{{ homepage_user }}"}
+        - {database: group, key: "{{ homepage_group }}"}
+
+    - name: Set Homepage runtime IDs from UGOS names
+      ansible.builtin.set_fact:
+        homepage_uid: "{{ ansible_facts.getent_passwd[homepage_user][1] | int }}"
+        homepage_gid: "{{ ansible_facts.getent_group[homepage_group][1] | int }}"
+        homepage_primary_gid: "{{ ansible_facts.getent_passwd[homepage_user][2] | int }}"
+        homepage_group_members: "{{ ansible_facts.getent_group[homepage_group][2] | default('') }}"
+
+    - name: Require Homepage user to belong to its configured group
+      ansible.builtin.assert:
+        that:
+          - homepage_primary_gid == homepage_gid or homepage_user in homepage_group_members.split(',')
+        fail_msg: "UGOS user '{{ homepage_user }}' must belong to '{{ homepage_group }}'."
+
+    - name: Create Homepage stack directory
+      ansible.builtin.file:
+        path: "{{ homepage_stack_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create Homepage configuration and log directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ homepage_user }}"
+        group: "{{ homepage_group }}"
+        mode: '0700'
+      loop:
+        - "{{ homepage_stack_dir }}/config"
+        - "{{ homepage_stack_dir }}/config/logs"
+
+    - name: Inspect Homepage directory ACLs
+      ansible.posix.acl:
+        path: "{{ item }}"
+        state: query
+      loop:
+        - "{{ homepage_stack_dir }}/config"
+        - "{{ homepage_stack_dir }}/config/logs"
+      register: homepage_directory_acls
+
+    - name: Remove inherited default ACLs from Homepage directories
+      ansible.builtin.command:
+        argv: [setfacl, --remove-default, "{{ item.item }}"]
+      loop: "{{ homepage_directory_acls.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.acl | select('match', '^default:') | list | length > 0
+      changed_when: true
+
+    - name: Configure Homepage service links
+      ansible.builtin.template:
+        src: "{{ playbook_dir | dirname }}/templates/homepage_services.yaml.j2"
+        dest: "{{ homepage_stack_dir }}/config/services.yaml"
+        owner: "{{ homepage_user }}"
+        group: "{{ homepage_group }}"
+        mode: '0600'
+
+    - name: Configure Homepage settings
+      ansible.builtin.copy:
+        content: |
+          title: Home
+          theme: dark
+          color: slate
+        dest: "{{ homepage_stack_dir }}/config/settings.yaml"
+        owner: "{{ homepage_user }}"
+        group: "{{ homepage_group }}"
+        mode: '0600'
+
+    - name: Disable default Homepage bookmarks and widgets
+      ansible.builtin.copy:
+        content: "[]\n"
+        dest: "{{ homepage_stack_dir }}/config/{{ item }}.yaml"
+        owner: "{{ homepage_user }}"
+        group: "{{ homepage_group }}"
+        mode: '0600'
+      loop:
+        - bookmarks
+        - widgets
+
+    - name: Deploy Homepage
+      community.docker.docker_compose_v2:
+        project_name: homepage
+        state: present
+        pull: always
+        definition: "{{ lookup('ansible.builtin.template', '../templates/homepage_docker_compose.yml.j2') | from_yaml }}"
+
+    - name: Wait for Homepage to become healthy
+      community.docker.docker_container_info:
+        name: homepage
+      register: homepage_container
+      until: homepage_container.exists and homepage_container.container.State.Health.Status | default('') == 'healthy'
+      retries: 24
+      delay: 5
+
+- name: Configure Homepage proxy and DNS
+  hosts: localhost
+  become: false
+  roles:
+    - role: npm_proxy
+      vars:
+        npm_proxy_certificate_domain: "*.home.matthijsbos.nl"
+        npm_proxy_domain: "{{ homepage_domain }}"
+        npm_proxy_forward_host: homepage
+        npm_proxy_forward_port: 3000
+        npm_proxy_force_ssl: true
+    - role: dns_cname
+      vars:
+        dns_cname_host: "{{ homepage_domain }}"
+        dns_cname_target: "{{ srv_9698_domain }}"

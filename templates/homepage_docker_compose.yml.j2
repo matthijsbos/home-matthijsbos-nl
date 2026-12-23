@@ -1,0 +1,20 @@
+services:
+  homepage:
+    image: "ghcr.io/gethomepage/homepage:{{ homepage_image_version }}"
+    container_name: homepage
+    environment:
+      TZ: Europe/Amsterdam
+      PUID: "{{ homepage_uid }}"
+      PGID: "{{ homepage_gid }}"
+      HOMEPAGE_ALLOWED_HOSTS: "{{ homepage_domain }}"
+    volumes:
+      - "{{ homepage_stack_dir }}/config:/app/config"
+    networks:
+      - "{{ homepage_network }}"
+    restart: unless-stopped
+
+networks:
+  "{{ homepage_network }}":
+    name: "{{ homepage_network }}"
+    driver: bridge
+    internal: true

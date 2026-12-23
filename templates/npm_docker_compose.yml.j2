@@ -27,6 +27,7 @@ services:
       - "{{ netbird_network }}"
       - "{{ pingvin_network }}"
       - "{{ vikunja_network }}"
+      - "{{ homepage_network }}"
 
 networks:
   "{{ arr_network }}":
@@ -48,4 +49,6 @@ networks:
   "{{ pingvin_network }}":
     external: true
   "{{ vikunja_network }}":
+    external: true
+  "{{ homepage_network }}":
     external: true

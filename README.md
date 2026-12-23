@@ -59,6 +59,12 @@ Seerr is available at `https://seerr.home.matthijsbos.nl` after deploying
 as hostnames. Seerr configuration is stored under
 `/volume3/Docker/arr/seerr/config`.
 
+SuggestArr is available at `https://suggestarr.home.matthijsbos.nl` after
+deploying `playbooks/arr.yml`. Complete the setup wizard and connect it to
+Jellyfin at `http://jellyfin:8096` and Seerr at `http://seerr:5055`.
+TMDb credentials are required. SuggestArr configuration and its SQLite database
+are stored under `/volume3/Docker/arr/suggestarr/config`.
+
 For Vikunja, run `playbooks/vikunja.yml` followed by
 `playbooks/kopia_client.yml` to configure backups. Registration is disabled;
 create users interactively on the NAS as a user allowed to run Docker:

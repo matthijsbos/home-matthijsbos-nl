@@ -102,6 +102,8 @@ sonarr_domain: "sonarr.home.matthijsbos.nl"
 sonarr_image_version: "4.0.20"
 speedtest_domain: "speedtest.home.matthijsbos.nl"
 speedtest_network: "speedtest_bridge"
+suggestarr_domain: "suggestarr.home.matthijsbos.nl"
+suggestarr_image_version: "v3.8.0"
 speedtest_tracker_config_dir: "/volume3/Docker/speedtest/speedtest-tracker/config"
 speedtest_tracker_group: docker_speedtest
 speedtest_tracker_image_version: "1.15.3"

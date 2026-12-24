@@ -48,60 +48,6 @@ Run playbooks from the repository root, for example:
 ansible-playbook playbooks/vaultwarden.yml
 ```
 
-The Arr stack includes Jellystat v2. After deploying `playbooks/arr.yml`,
-complete the Jellystat setup wizard and connect it to Jellyfin at
-`http://jellyfin:8096`. Its database and backups are stored under
-`/volume3/Docker/arr/jellystat`.
-
-Seerr is available at `https://seerr.home.matthijsbos.nl` after deploying
-`playbooks/arr.yml`. Complete the setup wizard and connect it to Jellyfin at
-`http://jellyfin:8096`, plus Radarr and Sonarr using their container names
-as hostnames. Seerr configuration is stored under
-`/volume3/Docker/arr/seerr/config`.
-
-SuggestArr is available at `https://suggestarr.home.matthijsbos.nl` after
-deploying `playbooks/arr.yml`. Complete the setup wizard and connect it to
-Jellyfin at `http://jellyfin:8096` and Seerr at `http://seerr:5055`.
-TMDb credentials are required. SuggestArr configuration and its SQLite database
-are stored under `/volume3/Docker/arr/suggestarr/config`.
-
-Deploy `playbooks/homepage.yml` followed by `playbooks/npm.yml` to make the
-service dashboard available at `https://homepage.home.matthijsbos.nl`. The
-first playbook creates the Homepage network; the second attaches NPM to it.
-The proxy will not work until NPM is redeployed. The UGOS user
-`docker_homepage` must belong to the `docker_homepage` group. Homepage has
-no Docker socket or service API credentials. Its service links are
-managed in `templates/homepage_services.yaml.j2`; rerun the playbook after
-editing them. Icons are fetched by the browser from external CDNs. The
-dashboard itself has no login, so keep it accessible only
-from trusted LAN or NetBird networks. Some links use LAN IP addresses and may
-not be reachable remotely. Homepage configuration is stored under
-`/volume3/Docker/homepage/config`.
-
-The NPM Compose stack requires its external networks to exist before
-deployment, including the Pingvin and Vikunja networks; it does not create
-them. If missing on a fresh host, create these two networks before deploying
-NPM:
-
-```sh
-docker network create --internal pingvin_bridge
-docker network create vikunja_bridge
-```
-
-The NPM stack also requires the Homepage network created by
-`playbooks/homepage.yml`.
-
-For Vikunja, run `playbooks/vikunja.yml` followed by
-`playbooks/kopia_client.yml` to configure backups. Registration is disabled;
-create users interactively on the NAS as a user allowed to run Docker:
-
-```sh
-docker exec -it vikunja_server /app/vikunja/vikunja user create --username USERNAME --email EMAIL
-```
-
-The password is prompted interactively. SMTP is not configured, so password
-resets require the Vikunja CLI.
-
 ## Secrets
 
 Secret Ansible variables are stored in `group_vars/all.sops.yml`. Their values

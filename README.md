@@ -48,6 +48,10 @@ Run playbooks from the repository root, for example:
 ansible-playbook playbooks/vaultwarden.yml
 ```
 
+The Homepage playbook configures a temporary, path-preserving redirect from
+`home.matthijsbos.nl` to `homepage.home.matthijsbos.nl`. It requires an existing
+NPM certificate for `home.matthijsbos.nl` and manages LAN and NetBird A records.
+
 ## Secrets
 
 Secret Ansible variables are stored in `group_vars/all.sops.yml`. Their values

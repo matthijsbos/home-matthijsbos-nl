@@ -155,3 +155,59 @@
       vars:
         dns_cname_host: "{{ homepage_domain }}"
         dns_cname_target: "{{ srv_9698_domain }}"
+  tasks:
+    - name: Find the existing Homepage redirect certificate
+      nils_ost.proxymanager.certificate:
+        url: "{{ npm_proxy_auth.url }}"
+        token: "{{ npm_proxy_auth.token | default(npm_proxy_auth.item.token | default('')) }}"
+        domain_name: "{{ homepage_redirect_domain }}"
+        provider: other
+        state: present
+      register: homepage_redirect_certificate
+      no_log: true
+
+    - name: Configure the Homepage redirect
+      nils_ost.proxymanager.redirection:
+        url: "{{ npm_proxy_auth.url }}"
+        token: "{{ npm_proxy_auth.token | default(npm_proxy_auth.item.token | default('')) }}"
+        domain_name: "{{ homepage_redirect_domain }}"
+        forward_host: "{{ homepage_domain }}"
+        forward_scheme: https
+        forward_code: 302
+        preserve_path: true
+        certificate_id: "{{ homepage_redirect_certificate.item.id }}"
+        force_ssl: false
+        state: present
+      no_log: true
+
+    - name: Inspect NetBird DNS zones before configuring the Homepage apex
+      ansible.builtin.uri:
+        url: https://api.netbird.io/api/dns/zones
+        headers:
+          Authorization: "Token {{ netbird_api_token }}"
+          Accept: application/json
+        return_content: true
+      register: homepage_apex_dns_zones
+      no_log: true
+
+    - name: Select the Homepage apex DNS zone
+      ansible.builtin.set_fact:
+        homepage_apex_dns_zone: "{{ homepage_apex_dns_zones.json | selectattr('domain', 'equalto', homepage_redirect_domain) | list }}"
+      no_log: true
+
+    - name: Protect existing non-A records at the Homepage apex
+      ansible.builtin.assert:
+        that:
+          - homepage_apex_dns_zone | length == 1
+          - >-
+            homepage_apex_dns_zone[0].records | selectattr('name', 'equalto', homepage_redirect_domain) |
+            rejectattr('type', 'equalto', 'A') | list | length == 0
+        fail_msg: "The Homepage DNS zone is missing, ambiguous, or has non-A apex records; resolve this before updating DNS."
+
+    - name: Configure Homepage apex DNS
+      ansible.builtin.include_role:
+        name: dns_a
+      vars:
+        dns_a_host: "{{ homepage_redirect_domain }}"
+        dns_a_lan_ip: "{{ srv_9698_lan_ip }}"
+        dns_a_netbird_ip: "{{ srv_9698_netbird_ip }}"

@@ -64,6 +64,13 @@ or security model.
    post-deployment checks where appropriate, without exposing secrets or
    changing data unexpectedly. Add services with web frontends to
    `templates/homepage_services.yaml.j2`, unless explicitly excluded.
+   For NAS services whose Homepage monitors or widgets access NPM, maintain
+   their domain aliases under NPM's `homepage_network` attachment in
+   `templates/npm_docker_compose.yml.j2`. Use the shared domain variable and
+   add, update or remove the alias when its monitored hostname changes. Docker
+   aliases resolve to the container they are attached to, so they belong on
+   NPM, not Homepage; wildcard aliases are not supported. Redeploy NPM after
+   changing aliases.
 9. Check whether a new, reusable repository coding pattern warrants an update
    to `AGENTS.md`; keep its guidance accurate and avoid task-specific details.
 

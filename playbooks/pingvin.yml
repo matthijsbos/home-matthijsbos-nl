@@ -4,7 +4,6 @@
   become: false
   gather_facts: false
   vars:
-    pingvin_domain: share.matthijsbos.nl
     pingvin_tunnel_name: pingvin-share
     pingvin_cloudflare_api: https://api.cloudflare.com/client/v4
     pingvin_cf_account_id: "{{ pingvin_cloudflare_account_id | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_ACCOUNT_ID'), true) }}"
@@ -186,7 +185,6 @@
   hosts: ugreen_nas
   become: true
   vars:
-    pingvin_domain: share.matthijsbos.nl
     pingvin_user: docker_pingvin
     pingvin_group: docker_pingvin
     pingvin_image_version: v2.3.0
@@ -404,7 +402,6 @@
   become: false
   gather_facts: false
   vars:
-    pingvin_domain: share.matthijsbos.nl
     pingvin_cloudflare_api: https://api.cloudflare.com/client/v4
     pingvin_cf_api_token: "{{ pingvin_cloudflare_api_token | default(lookup('ansible.builtin.env', 'PINGVIN_CLOUDFLARE_API_TOKEN'), true) }}"
     pingvin_cloudflare_headers:

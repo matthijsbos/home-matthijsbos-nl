@@ -1,11 +1,15 @@
 - name: Setup DNS records for jellyfin
   hosts: localhost
   become: false
-  roles:
-    - role: dns_cname
-      vars:
-        dns_cname_host: "{{ jellyfin_domain }}"
-        dns_cname_target: "{{ srv_9698_domain }}"
+  tasks:
+    - name: Point LAN Jellyfin hostname to the NAS
+      sbarbett.pihole.local_cname:
+        host: "{{ jellyfin_domain }}"
+        target: "{{ srv_9698_domain }}"
+        state: present
+        url: "{{ pihole_url }}"
+        password: "{{ pihole_password }}"
+      no_log: true
 
 - name: Deploy Jellyfin and its Cloudflare tunnel on UGREEN NAS
   hosts: ugreen_nas

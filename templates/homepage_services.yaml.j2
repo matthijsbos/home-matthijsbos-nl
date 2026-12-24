@@ -4,96 +4,142 @@
         href: "https://{{ jellyfin_domain }}"
         description: Movies and television
         icon: jellyfin.png
+        siteMonitor: "https://{{ jellyfin_domain }}/health"
+        widget:
+          type: customapi
+          url: "https://{{ jellyfin_domain }}/Items/Counts"
+          method: GET
+          headers:
+            Authorization: "MediaBrowser Token=\"{% raw %}{{HOMEPAGE_FILE_JELLYFIN_API_KEY}}{% endraw %}\", Client=\"Homepage\", Device=\"Homepage\", DeviceId=\"homepage\", Version=\"1.0.0\""
+          mappings:
+            - {field: MovieCount, label: Movies, format: number}
+            - {field: SeriesCount, label: Series, format: number}
+            - {field: EpisodeCount, label: Episodes, format: number}
+            - {field: SongCount, label: Songs, format: number}
     - Seerr:
         href: "https://{{ seerr_domain }}"
         description: Media requests
         icon: seerr.png
+        siteMonitor: "https://{{ seerr_domain }}/api/v1/status"
+        widget:
+          type: seerr
+          url: "https://{{ seerr_domain }}"
+          key: "{% raw %}{{HOMEPAGE_FILE_SEERR_API_KEY}}{% endraw %}"
     - SuggestArr:
         href: "https://{{ suggestarr_domain }}"
         description: Media recommendations
         icon: mdi-movie-search-outline
+        siteMonitor: "https://{{ suggestarr_domain }}/api/health/live"
     - Jellystat:
         href: "https://{{ jellystat_domain }}"
         description: Jellyfin statistics
         icon: jellystat.png
+        siteMonitor: "https://{{ jellystat_domain }}/auth/config"
     - Tracearr:
         href: "https://{{ tracearr_domain }}"
         description: Media server monitoring
         icon: tracearr.png
+        siteMonitor: "https://{{ tracearr_domain }}/"
 
 - Media management:
     - Radarr:
         href: "https://{{ radarr_domain }}"
         description: Movies
         icon: radarr.png
+        siteMonitor: "https://{{ radarr_domain }}/"
+        widget:
+          type: radarr
+          url: "https://{{ radarr_domain }}"
+          key: "{% raw %}{{HOMEPAGE_FILE_RADARR_API_KEY}}{% endraw %}"
     - Sonarr:
         href: "https://{{ sonarr_domain }}"
         description: Television
         icon: sonarr.png
+        siteMonitor: "https://{{ sonarr_domain }}/"
+        widget:
+          type: sonarr
+          url: "https://{{ sonarr_domain }}"
+          key: "{% raw %}{{HOMEPAGE_FILE_SONARR_API_KEY}}{% endraw %}"
     - Prowlarr:
         href: "https://{{ prowlarr_domain }}"
         description: Indexers
         icon: prowlarr.png
+        siteMonitor: "https://{{ prowlarr_domain }}/"
     - Bazarr:
         href: "https://{{ bazarr_domain }}"
         description: Subtitles
         icon: bazarr.png
+        siteMonitor: "https://{{ bazarr_domain }}/"
     - Profilarr:
         href: "https://{{ profilarr_domain }}"
         description: Media profiles
         icon: profilarr.png
+        siteMonitor: "https://{{ profilarr_domain }}/"
     - Cleanuparr:
         href: "https://{{ cleanuparr_domain }}"
         description: Download cleanup
         icon: cleanuparr.png
+        siteMonitor: "https://{{ cleanuparr_domain }}/"
     - Transmission:
         href: "https://{{ transmission_domain }}"
         description: Downloads
         icon: transmission.png
+        siteMonitor: "https://{{ transmission_domain }}"
 
 - Applications:
     - Home Assistant:
         href: "https://{{ homeassistant_domain }}"
         description: Home automation
         icon: home-assistant.png
+        siteMonitor: "https://{{ homeassistant_domain }}"
     - Immich:
         href: "https://{{ immich_domain }}"
         description: Photos and videos
         icon: immich.png
+        siteMonitor: "https://{{ immich_domain }}"
     - Vaultwarden:
         href: "https://{{ vaultwarden_domain }}"
         description: Password manager
         icon: vaultwarden.png
+        siteMonitor: "https://{{ vaultwarden_domain }}"
     - Vikunja:
         href: "https://{{ vikunja_domain }}"
         description: Tasks
         icon: vikunja.png
+        siteMonitor: "https://{{ vikunja_domain }}"
     - Pingvin Share:
-        href: "https://share.matthijsbos.nl"
+        href: "https://{{ pingvin_domain }}"
         description: File sharing
         icon: pingvin-share.png
+        siteMonitor: "https://{{ pingvin_domain }}"
 
 - Infrastructure:
     - NAS:
         href: "https://{{ nas_domain }}"
         description: UGREEN NAS
+        siteMonitor: "https://{{ nas_domain }}"
     - Nginx Proxy Manager:
         href: "https://{{ npm_domain }}"
         description: Reverse proxy
         icon: nginx-proxy-manager.png
+        siteMonitor: "http://{{ npm_domain }}:81/"
     - Uptime Kuma:
         href: "https://{{ uptime_domain }}"
         description: Service monitoring
         icon: uptime-kuma.png
+        siteMonitor: "https://{{ uptime_domain }}"
     - Speedtest Tracker:
         href: "https://{{ speedtest_domain }}"
         description: Internet speed history
         icon: speedtest-tracker.png
+        siteMonitor: "https://{{ speedtest_domain }}"
     - Kopia:
         href: "https://{{ kopia_domain }}"
         description: Backup repository
         icon: kopia.png
+        siteMonitor: "https://{{ kopia_domain }}"
     - Pi-hole:
         href: "{{ pihole_url }}admin/"
         description: DNS administration
         icon: pi-hole.png
+        siteMonitor: "{{ pihole_url }}admin/"

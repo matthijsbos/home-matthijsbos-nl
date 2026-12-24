@@ -7,10 +7,15 @@ services:
       PUID: "{{ homepage_uid }}"
       PGID: "{{ homepage_gid }}"
       HOMEPAGE_ALLOWED_HOSTS: "{{ homepage_domain }}"
+      HOMEPAGE_FILE_JELLYFIN_API_KEY: /app/config/secrets/jellyfin
+      HOMEPAGE_FILE_SEERR_API_KEY: /app/config/secrets/seerr
+      HOMEPAGE_FILE_RADARR_API_KEY: /app/config/secrets/radarr
+      HOMEPAGE_FILE_SONARR_API_KEY: /app/config/secrets/sonarr
     volumes:
       - "{{ homepage_stack_dir }}/config:/app/config"
     networks:
       - "{{ homepage_network }}"
+      - "{{ homepage_egress_network }}"
     restart: unless-stopped
 
 networks:
@@ -18,3 +23,6 @@ networks:
     name: "{{ homepage_network }}"
     driver: bridge
     internal: true
+  "{{ homepage_egress_network }}":
+    name: "{{ homepage_egress_network }}"
+    driver: bridge

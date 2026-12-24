@@ -17,17 +17,38 @@ services:
       - "{{ npm_data_dir }}:/data"
       - "{{ npm_letsencrypt_dir }}:/etc/letsencrypt"
     networks:
-      - "{{ arr_network }}"
-      - "{{ transmission_network }}"
-      - "{{ uptime_network }}"
-      - "{{ speedtest_network }}"
-      - "{{ jellyfin_network }}"
-      - "{{ vaultwarden_network }}"
-      - "{{ immich_network }}"
-      - "{{ netbird_network }}"
-      - "{{ pingvin_network }}"
-      - "{{ vikunja_network }}"
-      - "{{ homepage_network }}"
+      "{{ arr_network }}":
+      "{{ transmission_network }}":
+      "{{ uptime_network }}":
+      "{{ speedtest_network }}":
+      "{{ jellyfin_network }}":
+      "{{ vaultwarden_network }}":
+      "{{ immich_network }}":
+      "{{ netbird_network }}":
+      "{{ pingvin_network }}":
+      "{{ vikunja_network }}":
+      "{{ homepage_network }}":
+        aliases:
+          - "{{ bazarr_domain }}"
+          - "{{ cleanuparr_domain }}"
+          - "{{ immich_domain }}"
+          - "{{ jellyfin_domain }}"
+          - "{{ jellystat_domain }}"
+          - "{{ nas_domain }}"
+          - "{{ npm_domain }}"
+          - "{{ profilarr_domain }}"
+          - "{{ prowlarr_domain }}"
+          - "{{ radarr_domain }}"
+          - "{{ seerr_domain }}"
+          - "{{ pingvin_domain }}"
+          - "{{ sonarr_domain }}"
+          - "{{ speedtest_domain }}"
+          - "{{ suggestarr_domain }}"
+          - "{{ tracearr_domain }}"
+          - "{{ transmission_domain }}"
+          - "{{ uptime_domain }}"
+          - "{{ vaultwarden_domain }}"
+          - "{{ vikunja_domain }}"
 
 networks:
   "{{ arr_network }}":

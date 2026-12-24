@@ -3,6 +3,18 @@
   hosts: ugreen_nas
   become: true
   tasks:
+    - name: Require Homepage widget API keys in SOPS variables
+      ansible.builtin.assert:
+        that:
+          - lookup('ansible.builtin.vars', item, default='') is string
+          - lookup('ansible.builtin.vars', item, default='') | length > 0
+        fail_msg: "Set {{ item }} in the encrypted SOPS variables before deploying Homepage."
+      loop:
+        - homepage_jellyfin_api_key
+        - homepage_seerr_api_key
+        - homepage_radarr_api_key
+        - homepage_sonarr_api_key
+
     - name: Resolve Homepage user and group from UGOS
       ansible.builtin.getent:
         database: "{{ item.database }}"
@@ -32,7 +44,7 @@
         group: root
         mode: '0755'
 
-    - name: Create Homepage configuration and log directories
+    - name: Create Homepage configuration directories
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
@@ -42,6 +54,7 @@
       loop:
         - "{{ homepage_stack_dir }}/config"
         - "{{ homepage_stack_dir }}/config/logs"
+        - "{{ homepage_stack_dir }}/config/secrets"
 
     - name: Inspect Homepage directory ACLs
       ansible.posix.acl:
@@ -50,6 +63,7 @@
       loop:
         - "{{ homepage_stack_dir }}/config"
         - "{{ homepage_stack_dir }}/config/logs"
+        - "{{ homepage_stack_dir }}/config/secrets"
       register: homepage_directory_acls
 
     - name: Remove inherited default ACLs from Homepage directories
@@ -60,6 +74,21 @@
         label: "{{ item.item }}"
       when: item.acl | select('match', '^default:') | list | length > 0
       changed_when: true
+
+    - name: Install Homepage widget API keys
+      ansible.builtin.copy:
+        # Homepage substitutes file contents into quoted YAML before parsing.
+        content: "{{ (lookup('ansible.builtin.vars', item.variable) | to_json)[1:-1] }}"
+        dest: "{{ homepage_stack_dir }}/config/secrets/{{ item.name }}"
+        owner: "{{ homepage_user }}"
+        group: "{{ homepage_group }}"
+        mode: '0600'
+      loop:
+        - {name: jellyfin, variable: homepage_jellyfin_api_key}
+        - {name: seerr, variable: homepage_seerr_api_key}
+        - {name: radarr, variable: homepage_radarr_api_key}
+        - {name: sonarr, variable: homepage_sonarr_api_key}
+      no_log: true
 
     - name: Configure Homepage service links
       ansible.builtin.template:
@@ -105,6 +134,11 @@
       until: homepage_container.exists and homepage_container.container.State.Health.Status | default('') == 'healthy'
       retries: 24
       delay: 5
+
+    - name: Remove obsolete Prowlarr widget key
+      ansible.builtin.file:
+        path: "{{ homepage_stack_dir }}/config/secrets/prowlarr"
+        state: absent
 
 - name: Configure Homepage proxy and DNS
   hosts: localhost
